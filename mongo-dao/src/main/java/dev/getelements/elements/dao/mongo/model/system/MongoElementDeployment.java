@@ -16,6 +16,9 @@ public class MongoElementDeployment {
     @Id
     private ObjectId objectId;
 
+    @Property
+    private String name;
+
     @Indexed
     @Reference
     private MongoApplication application;
@@ -31,6 +34,9 @@ public class MongoElementDeployment {
 
     @Property
     private boolean useDefaultRepositories;
+
+    @Property
+    private boolean missionCritical;
 
     @Property
     private List<ArtifactRepository> repositories;
@@ -56,6 +62,14 @@ public class MongoElementDeployment {
 
     public void setObjectId(ObjectId objectId) {
         this.objectId = objectId;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String name) {
+        this.name = name;
     }
 
     public MongoApplication getApplication() {
@@ -96,6 +110,14 @@ public class MongoElementDeployment {
 
     public void setUseDefaultRepositories(boolean useDefaultRepositories) {
         this.useDefaultRepositories = useDefaultRepositories;
+    }
+
+    public boolean isMissionCritical() {
+        return missionCritical;
+    }
+
+    public void setMissionCritical(boolean missionCritical) {
+        this.missionCritical = missionCritical;
     }
 
     public List<ArtifactRepository> getRepositories() {

@@ -6,10 +6,12 @@ import dev.getelements.elements.sdk.dao.SessionDao;
 import dev.getelements.elements.sdk.dao.UserDao;
 import dev.getelements.elements.sdk.model.Pagination;
 import dev.getelements.elements.sdk.model.profile.Profile;
+import dev.getelements.elements.sdk.model.session.Session;
 import dev.getelements.elements.sdk.model.session.SessionCreation;
 import dev.getelements.elements.sdk.model.user.*;
 import dev.getelements.elements.rt.exception.BadRequestException;
 import dev.getelements.elements.sdk.model.security.PasswordGenerator;
+import dev.getelements.elements.sdk.service.auth.SessionTokenIssuer;
 import dev.getelements.elements.sdk.service.name.NameService;
 import dev.getelements.elements.sdk.service.user.UserService;
 import jakarta.inject.Inject;
@@ -25,6 +27,9 @@ import static com.google.common.base.Strings.nullToEmpty;
 import static dev.getelements.elements.sdk.service.Constants.SESSION_TIMEOUT_SECONDS;
 import static dev.getelements.elements.sdk.service.Constants.UNSCOPED;
 import static dev.getelements.elements.util.PhoneNormalizer.normalizePhoneNb;
+import static java.lang.System.currentTimeMillis;
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
+import static java.util.concurrent.TimeUnit.SECONDS;
 
 /**
  *
@@ -41,7 +46,11 @@ public class SuperuserUserService extends AbstractUserService implements UserSer
 
     private NameService nameService;
 
+    private SessionTokenIssuer sessionTokenIssuer;
+
     private PasswordGenerator passwordGenerator;
+
+    private PasswordPolicyValidator passwordPolicyValidator;
 
     private long sessionTimeoutSeconds;
 
@@ -76,9 +85,14 @@ public class SuperuserUserService extends AbstractUserService implements UserSer
         getNameService().assignNameAndEmailIfNecessary(user);
 
         // reuse existing DAO method
-        final var password = isNullOrEmpty(userCreateRequest.getPassword())
-            ? getPasswordGenerator().generate()
-            : userCreateRequest.getPassword();
+        final String password;
+
+        if (isNullOrEmpty(userCreateRequest.getPassword())) {
+            password = getPasswordGenerator().generate();
+        } else {
+            getPasswordPolicyValidator().validate(userCreateRequest.getPassword());
+            password = userCreateRequest.getPassword();
+        }
 
         final var created = getUserDao().createUserWithPasswordStrict(user, password);
 
@@ -123,9 +137,14 @@ public class SuperuserUserService extends AbstractUserService implements UserSer
 
         final String password = nullToEmpty(userUpdateRequest.getPassword()).trim();
 
-        final var updated = isNullOrEmpty(password) ?
-            getUserDao().updateUser(user) :
-            getUserDao().updateUser(user, password);
+        final User updated;
+
+        if (isNullOrEmpty(password)) {
+            updated = getUserDao().updateUser(user);
+        } else {
+            getPasswordPolicyValidator().validate(password);
+            updated = getUserDao().updateUser(user, password);
+        }
 
         getElementRegistry().publish(Event.builder()
                 .argument(updated)
@@ -140,7 +159,43 @@ public class SuperuserUserService extends AbstractUserService implements UserSer
     public SessionCreation updateUserPassword(
             final String userId,
             final UserUpdatePasswordRequest userUpdatePasswordRequest) {
-        throw new BadRequestException("Not implemented.");
+
+        // Self-service password change: the admin dashboard is superuser-only, so this is the path the
+        // change-password card actually hits. Changing another user's password goes through
+        // updateUser(user, password), which needs no old-password verification.
+
+        checkForCurrentUser(userId);
+
+        final var user = getUserDao().getUser(userId);
+        final var oldPassword = nullToEmpty(userUpdatePasswordRequest.getOldPassword()).trim();
+        final var newPassword = nullToEmpty(userUpdatePasswordRequest.getNewPassword()).trim();
+
+        getPasswordPolicyValidator().validate(newPassword);
+
+        // The DAO update matches on the old password and throws NotFound when it doesn't, so a wrong
+        // old password fails before anything is revoked.
+
+        getUserDao().updateUser(user, newPassword, oldPassword);
+
+        // Rotate credentials for every outstanding session -- including the caller's other signed
+        // session tokens -- then issue the fresh one LAST so it survives the revocation. The dashboard
+        // adopts the returned secret, keeping the caller signed in under the rotated credential.
+
+        getSessionDao().deleteSessionsForUser(userId);
+
+        final long expiry = MILLISECONDS.convert(getSessionTimeoutSeconds(), SECONDS) + currentTimeMillis();
+
+        final var session = new Session();
+        session.setExpiry(expiry);
+        session.setUser(user);
+
+        getElementRegistry().publish(Event.builder()
+                .argument(user)
+                .named(USER_UPDATED_EVENT)
+                .build());
+
+        return getSessionTokenIssuer().issue(session);
+
     }
 
     @Override
@@ -189,6 +244,15 @@ public class SuperuserUserService extends AbstractUserService implements UserSer
         this.nameService = nameService;
     }
 
+    public SessionTokenIssuer getSessionTokenIssuer() {
+        return sessionTokenIssuer;
+    }
+
+    @Inject
+    public void setSessionTokenIssuer(SessionTokenIssuer sessionTokenIssuer) {
+        this.sessionTokenIssuer = sessionTokenIssuer;
+    }
+
     public PasswordGenerator getPasswordGenerator() {
         return passwordGenerator;
     }
@@ -205,6 +269,15 @@ public class SuperuserUserService extends AbstractUserService implements UserSer
     @Inject
     public void setSessionTimeoutSeconds(@Named(SESSION_TIMEOUT_SECONDS) long sessionTimeoutSeconds) {
         this.sessionTimeoutSeconds = sessionTimeoutSeconds;
+    }
+
+    public PasswordPolicyValidator getPasswordPolicyValidator() {
+        return passwordPolicyValidator;
+    }
+
+    @Inject
+    public void setPasswordPolicyValidator(PasswordPolicyValidator passwordPolicyValidator) {
+        this.passwordPolicyValidator = passwordPolicyValidator;
     }
 
 }

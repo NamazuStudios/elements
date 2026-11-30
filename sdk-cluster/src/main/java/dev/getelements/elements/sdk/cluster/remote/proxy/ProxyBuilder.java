@@ -28,7 +28,7 @@ public interface ProxyBuilder<ProxyT> {
     ProxyBuilder<ProxyT> dontProxyDefaultMethods();
 
     /**
-     * Uses the process-wide {@link SharedMethodHandleCache} to cache {@link MethodHandle} instances.
+     * Uses the process-wide shared method-handle cache to cache {@link MethodHandle} instances.
      *
      * @return this instance
      */

@@ -39,7 +39,18 @@ import dev.getelements.elements.service.auth.oidc.AnonOidcAuthService;
 import dev.getelements.elements.service.auth.oidc.SuperUserOidcAuthSchemeService;
 import dev.getelements.elements.service.auth.oidc.AnonOidcLoginAttemptService;
 import dev.getelements.elements.service.auth.oidc.SuperUserOidcProviderConfigurationService;
+import dev.getelements.elements.service.auth.oidc.provider.StandardOidcProviderAuthorizationService;
+import dev.getelements.elements.service.auth.oidc.provider.StandardOidcProviderDiscoveryService;
+import dev.getelements.elements.service.auth.oidc.provider.StandardOidcProviderJwksService;
+import dev.getelements.elements.service.auth.oidc.provider.StandardOidcProviderTokenService;
+import dev.getelements.elements.service.auth.oidc.provider.StandardOidcProviderUserService;
+import dev.getelements.elements.service.auth.oidc.provider.SuperUserOidcClientService;
+import dev.getelements.elements.service.auth.captcha.DefaultCaptchaService;
+import dev.getelements.elements.service.auth.captcha.SuperUserCaptchaConfigurationService;
 import dev.getelements.elements.service.auth.oidc.DefaultOidcAdminLoginService;
+import dev.getelements.elements.service.auth.totp.DefaultTotpVerificationService;
+import dev.getelements.elements.service.auth.totp.SuperUserTotpAdminService;
+import dev.getelements.elements.service.auth.totp.SuperUserTotpConfigurationService;
 import dev.getelements.elements.service.blockchain.crypto.evm.SuperUserEvmSmartContractInvocationService;
 import dev.getelements.elements.service.blockchain.crypto.flow.SuperUserFlowSmartContractInvocationService;
 import dev.getelements.elements.service.blockchain.crypto.near.SuperUserNearSmartContractInvocationService;
@@ -229,6 +240,42 @@ public class UnscopedServicesModule extends AbstractModule {
                 .annotatedWith(named(UNSCOPED))
                 .to(DefaultSessionService.class);
 
+        bind(SessionTokenIssuer.class)
+                .annotatedWith(named(UNSCOPED))
+                .to(StandardSessionTokenIssuer.class);
+
+        bind(SessionTokenVerifier.class)
+                .annotatedWith(named(UNSCOPED))
+                .to(StandardSessionTokenVerifier.class);
+
+        bind(MachineTokenService.class)
+                .annotatedWith(named(UNSCOPED))
+                .to(StandardMachineTokenService.class);
+
+        bind(OidcProviderDiscoveryService.class)
+                .annotatedWith(named(UNSCOPED))
+                .to(StandardOidcProviderDiscoveryService.class);
+
+        bind(OidcProviderJwksService.class)
+                .annotatedWith(named(UNSCOPED))
+                .to(StandardOidcProviderJwksService.class);
+
+        bind(OidcProviderAuthorizationService.class)
+                .annotatedWith(named(UNSCOPED))
+                .to(StandardOidcProviderAuthorizationService.class);
+
+        bind(OidcProviderTokenService.class)
+                .annotatedWith(named(UNSCOPED))
+                .to(StandardOidcProviderTokenService.class);
+
+        bind(OidcProviderUserService.class)
+                .annotatedWith(named(UNSCOPED))
+                .to(StandardOidcProviderUserService.class);
+
+        bind(OidcClientService.class)
+                .annotatedWith(named(UNSCOPED))
+                .to(SuperUserOidcClientService.class);
+
         bind(AdvancementService.class)
                 .annotatedWith(named(UNSCOPED))
                 .to(StandardAdvancementService.class);
@@ -255,10 +302,6 @@ public class UnscopedServicesModule extends AbstractModule {
                 .annotatedWith(named(UNSCOPED))
                 .to(SuperUserEmailTemplateService.class);
 
-        bind(AuthSchemeService.class)
-                .annotatedWith(named(UNSCOPED))
-                .to(SuperUserAuthSchemeService.class);
-
         bind(OidcAuthSchemeService.class)
                 .annotatedWith(named(UNSCOPED))
                 .to(SuperUserOidcAuthSchemeService.class);
@@ -267,9 +310,29 @@ public class UnscopedServicesModule extends AbstractModule {
                 .annotatedWith(named(UNSCOPED))
                 .to(SuperUserOidcProviderConfigurationService.class);
 
+        bind(CaptchaConfigurationService.class)
+                .annotatedWith(named(UNSCOPED))
+                .to(SuperUserCaptchaConfigurationService.class);
+
+        bind(CaptchaService.class)
+                .annotatedWith(named(UNSCOPED))
+                .to(DefaultCaptchaService.class);
+
         bind(OidcAdminLoginService.class)
                 .annotatedWith(named(UNSCOPED))
                 .to(DefaultOidcAdminLoginService.class);
+
+        bind(TotpConfigurationService.class)
+                .annotatedWith(named(UNSCOPED))
+                .to(SuperUserTotpConfigurationService.class);
+
+        bind(TotpAdminService.class)
+                .annotatedWith(named(UNSCOPED))
+                .to(SuperUserTotpAdminService.class);
+
+        bind(TotpVerificationService.class)
+                .annotatedWith(named(UNSCOPED))
+                .to(DefaultTotpVerificationService.class);
 
         bind(OAuth2AuthSchemeService.class)
                 .annotatedWith(named(UNSCOPED))
@@ -278,10 +341,6 @@ public class UnscopedServicesModule extends AbstractModule {
         bind(SaveDataDocumentService.class)
                 .annotatedWith(named(UNSCOPED))
                 .to(SuperUserSaveDataDocumentService.class);
-
-        bind(CustomAuthSessionService.class)
-                .annotatedWith(named(UNSCOPED))
-                .to(StandardCustomAuthSessionService.class);
 
         bind(DistinctInventoryItemService.class)
                 .annotatedWith(named(UNSCOPED))

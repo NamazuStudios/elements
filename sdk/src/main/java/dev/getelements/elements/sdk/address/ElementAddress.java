@@ -9,7 +9,7 @@ import dev.getelements.elements.sdk.record.ElementServiceKey;
  * {@link ElementRegistry}.
  *
  * @param name the name of the element
- * @param index the index the element within the registry. If <0 then assume default index
+ * @param index the index the element within the registry. If &lt;0 then assume default index
  */
 public record ElementAddress(String name, int index) {
 

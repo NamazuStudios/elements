@@ -8,12 +8,14 @@ import dev.getelements.elements.sdk.dao.EntityRegistry;
 import dev.morphia.Datastore;
 import dev.morphia.Morphia;
 import dev.morphia.config.MorphiaConfig;
+import dev.morphia.mapping.DiscriminatorFunction;
 import jakarta.inject.Inject;
 import jakarta.inject.Provider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
@@ -37,7 +39,11 @@ import java.util.function.Supplier;
  * {@link #registerEntityClasses(Element)}/{@link #unregisterEntityClasses(Element)} call (or once per
  * {@link Batch}, when several mutations are accumulated via {@link #beginBatch()}) so that reloaded
  * elements (same class name, new classloader) replace the stale cached model rather than being silently
- * ignored. This rebuild replaces (never mutates) the shared {@link Datastore}/{@code Mapper} referenced by
+ * ignored. Registrations are keyed by the element's implementation classloader — never by the
+ * {@link Element} instance — and the declared classes are captured eagerly, so a rebuild never re-resolves
+ * classes through a (possibly closed) generation's service locator and deregistration never depends on a
+ * dead element's locator still resolving its {@link EntityRegistry} export (#209). This rebuild replaces
+ * (never mutates) the shared {@link Datastore}/{@code Mapper} referenced by
  * {@link #getDatastoreAtomicReference()} — see {@code dev.getelements.elements.sdk.mongo.provider.LiveDatastore}
  * for why a consumer can safely hold the injected {@link Datastore} in a singleton across any number of
  * these rebuilds.
@@ -65,7 +71,15 @@ public class MongoElementEntityRegistrar implements ElementEntityRegistrar {
 
     private final ReentrantLock lock = new ReentrantLock();
 
-    private final List<Element> elements = new ArrayList<>();
+    /**
+     * Live registrations in registration order, keyed by the element's implementation classloader. The
+     * classloader is the key (not the {@link Element}) so that both pre-registration (before the element's
+     * injector builds, #209) and post-load {@link EntityRegistry} registration land on the same entry, and
+     * so deregistration never depends on a dead generation's service locator still resolving its exports.
+     * Classes are captured eagerly at registration time — a rebuild must never re-resolve classes through
+     * a (possibly closed) generation's locator.
+     */
+    private final LinkedHashMap<ClassLoader, List<Class<?>>> registrations = new LinkedHashMap<>();
 
     @Override
     public void registerEntityClasses(final Element element) {
@@ -75,9 +89,23 @@ public class MongoElementEntityRegistrar implements ElementEntityRegistrar {
     }
 
     @Override
+    public void registerEntityClasses(final ClassLoader owner, final List<Class<?>> entityClasses) {
+        try (var batch = beginBatch()) {
+            batch.registerEntityClasses(owner, entityClasses);
+        }
+    }
+
+    @Override
     public void unregisterEntityClasses(final Element element) {
         try (var batch = beginBatch()) {
             batch.unregisterEntityClasses(element);
+        }
+    }
+
+    @Override
+    public void unregisterEntityClasses(final ClassLoader owner) {
+        try (var batch = beginBatch()) {
+            batch.unregisterEntityClasses(owner);
         }
     }
 
@@ -90,49 +118,44 @@ public class MongoElementEntityRegistrar implements ElementEntityRegistrar {
 
         final var locator = element.getServiceLocator();
 
-        locator.findInstance(EntityRegistry.class)
+        final var classes = locator.findInstance(EntityRegistry.class)
                 .map(Supplier::get)
-                .ifPresent(registry -> {
+                .map(EntityRegistry::entityClasses)
+                .orElse(null);
 
-                    final var classes = registry.entityClasses();
+        applyRegister(element.getElementRecord().classLoader(), classes);
 
-                    if (classes == null || classes.isEmpty()) {
-                        return;
-                    }
+    }
 
-                    if (elements.contains(element)) {
-                        throw new IllegalStateException("Element already registered: " +
-                                element.getElementRecord().classLoader().getName()
-                        );
-                    }
+    private void applyRegister(final ClassLoader owner, final List<Class<?>> classes) {
 
-                    elements.add(element);
+        // Null/empty clears any prior registration for this owner: there is nothing to map. A re-register
+        // of the same classloader (pre-registration followed by the element's own EntityRegistry
+        // registration, or a retried load) replaces the entry rather than failing -- the newest class list
+        // for a classloader is the authoritative one.
+        if (classes == null || classes.isEmpty()) {
+            registrations.remove(owner);
+            return;
+        }
 
-                });
+        registrations.put(owner, List.copyOf(classes));
 
     }
 
     private void applyUnregister(final Element element) {
+        applyUnregister(element.getElementRecord().classLoader());
+    }
 
-        final var locator = element.getServiceLocator();
+    private void applyUnregister(final ClassLoader owner) {
 
-        locator.findInstance(EntityRegistry.class)
-                .map(Supplier::get)
-                .ifPresent(registry -> {
-
-                    final var classes = registry.entityClasses();
-
-                    if (classes == null || classes.isEmpty()) {
-                        return;
-                    }
-
-                    if (!elements.remove(element)) {
-                        throw new IllegalStateException("Element not registered: " +
-                                element.getElementRecord().classLoader().getName()
-                        );
-                    }
-
-                });
+        // Unconditional removal, keyed only by the classloader (#209): the previous gate resolved the
+        // element's EntityRegistry export through its service locator before removing anything, so a
+        // generation whose runtime was already torn down was silently never removed -- it stayed in the
+        // registration list and every subsequent rebuild re-mapped its (closed) classes.
+        if (registrations.remove(owner) == null) {
+            logger.debug("No entity registration for classloader {}; ignoring duplicate deregistration: {}",
+                    owner, owner.getName());
+        }
 
     }
 
@@ -156,9 +179,21 @@ public class MongoElementEntityRegistrar implements ElementEntityRegistrar {
         }
 
         @Override
+        public void registerEntityClasses(final ClassLoader owner, final List<Class<?>> entityClasses) {
+            ensureOpen();
+            applyRegister(owner, entityClasses);
+        }
+
+        @Override
         public void unregisterEntityClasses(final Element element) {
             ensureOpen();
             applyUnregister(element);
+        }
+
+        @Override
+        public void unregisterEntityClasses(final ClassLoader owner) {
+            ensureOpen();
+            applyUnregister(owner);
         }
 
         @Override
@@ -187,11 +222,34 @@ public class MongoElementEntityRegistrar implements ElementEntityRegistrar {
         final var datastore = createDatastore();
 
         final var thread = Thread.currentThread();
-        elements.forEach(e -> applyChanges(e, thread, datastore));
+
+        // Map entity classes in reverse-registration order: Morphia's mapper keeps the first model
+        // registered per FQCN, so the most recently registered element's classes must be mapped first.
+        // When two live elements declare the same entity class name (e.g. a long-lived deployment still
+        // active while a transient one loads), the newest deployment's classes must win -- otherwise the
+        // freshly-loaded element resolves the entity through the shared mapper into the stale element's
+        // classloader and crashes with ClassCastException: X cannot be cast to X.
+        final var order = List.copyOf(registrations.entrySet());
+        for (var i = order.size() - 1; i >= 0; i--) {
+            final var registration = order.get(i);
+            applyChanges(registration.getKey(), registration.getValue(), thread, datastore);
+        }
 
         getDatastoreAtomicReference().set(datastore);
 
     }
+
+    /**
+     * The platform's own DAO model packages. Whatever MorphiaConfig is in play when this registrar builds
+     * the shared {@link Datastore}, these must be mapped: core DAOs ({@code MongoMissionDao},
+     * {@code MongoUserDao}, ...) decode documents of these types on the shared datastore regardless of
+     * which element triggered its construction. Legacy documents also carry Morphia discriminators for
+     * embedded types (e.g. {@code steps[n]._t: "MongoStep"}), which decode only when the concrete class
+     * is registered on the mapper — without this, reading any pre-existing row 500s with a
+     * {@code CodecConfigurationException} even though the reading element never touched those types.
+     */
+    private static final List<String> PLATFORM_MODEL_PACKAGES =
+            List.of("dev.getelements.elements.dao.mongo.model.*");
 
     /**
      * Creates a fresh, empty {@link Datastore}. Exposed as a protected method (rather than inlining the
@@ -199,40 +257,68 @@ public class MongoElementEntityRegistrar implements ElementEntityRegistrar {
      * requiring a real MongoDB connection.
      */
     protected Datastore createDatastore() {
-
-        final var mongoClient = getMongoClientProvider().get();
-        final var morphiaConfig = getMorphiaConfigProvider().get();
-
-        getPreDatastoreMigrationRunnerProvider().get().run(mongoClient, morphiaConfig);
-
-        return Morphia.createDatastore(mongoClient, morphiaConfig);
+        return createDatastore(getMongoClientProvider().get(),
+                getMorphiaConfigProvider().get(),
+                getPreDatastoreMigrationRunnerProvider().get());
     }
 
-    private void applyChanges(final Element element,
+    /**
+     * Creates a fresh, empty {@link Datastore} from the supplied parts, guaranteeing that the platform's
+     * own DAO model packages are mapped (see {@link #withPlatformModelPackages(MorphiaConfig)}) before the
+     * pre-datastore migrations run. Public so the boot datastore provider
+     * ({@code MongoAtomicReferenceDataStoreProvider}) and tests can build through the same merge.
+     */
+    public Datastore createDatastore(final MongoClient mongoClient,
+                                        final MorphiaConfig morphiaConfig,
+                                        final PreDatastoreMigrationRunner preDatastoreMigrationRunner) {
+
+        final var mergedConfig = withPlatformModelPackages(morphiaConfig);
+
+        preDatastoreMigrationRunner.run(mongoClient, mergedConfig);
+
+        return Morphia.createDatastore(mongoClient, mergedConfig);
+    }
+
+    /**
+     * Merges the platform's own DAO model packages into the supplied config's package set (preserving any
+     * element-contributed packages) and normalizes the discriminator to the platform's convention
+     * ({@code DiscriminatorFunction.className()} — fully-qualified, so eager mapping of the model tree can
+     * never collide on duplicate simple names). Public: the boot datastore provider
+     * ({@code MongoAtomicReferenceDataStoreProvider}) applies the same merge so the first datastore
+     * constructed is grounded in the platform's model packages too.
+     */
+    public static MorphiaConfig withPlatformModelPackages(final MorphiaConfig morphiaConfig) {
+
+        final var packages = new ArrayList<>(morphiaConfig.packages());
+
+        PLATFORM_MODEL_PACKAGES.stream()
+                .filter(p -> !packages.contains(p))
+                .forEach(packages::add);
+
+        return morphiaConfig
+                .discriminator(DiscriminatorFunction.className())
+                .packages(List.copyOf(packages));
+
+    }
+
+    private void applyChanges(final ClassLoader owner,
+                              final List<Class<?>> entityClasses,
                               final Thread thread,
                               final Datastore datastore) {
 
         final var previous = thread.getContextClassLoader();
-        final var elementClassLoader = element.getElementRecord().classLoader();
 
-        element.getServiceLocator()
-                .findInstance(EntityRegistry.class)
-                .map(Supplier::get)
-                .ifPresent(registry -> {
-                    try {
-                        thread.setContextClassLoader(elementClassLoader);
-                        registry.entityClasses().forEach(entityClass -> {
-                            datastore.getMapper().map(entityClass);
-                            logger.info(
-                                    "Registered Morphia entity class {} for element {}",
-                                    entityClass.getName(),
-                                    element.getElementRecord().definition().name()
-                            );
-                        });
-                    } finally {
-                        thread.setContextClassLoader(previous);
-                    }
-                });
+        try {
+            thread.setContextClassLoader(owner);
+            entityClasses.forEach(entityClass -> {
+                datastore.getMapper().map(entityClass);
+                logger.info("Registered Morphia entity class {} for element classloader {}",
+                        entityClass.getName(),
+                        owner.getName());
+            });
+        } finally {
+            thread.setContextClassLoader(previous);
+        }
 
     }
 

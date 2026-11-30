@@ -25,23 +25,37 @@ import org.bson.types.ObjectId;
 import dev.getelements.elements.sdk.model.util.MapperRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import dev.getelements.elements.rt.util.Hex;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
 import jakarta.inject.Provider;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.sql.Timestamp;
+import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 import static com.mongodb.client.model.ReturnDocument.AFTER;
 import static dev.getelements.elements.dao.mongo.model.MongoSession.Type.STANDARD_ELEMENTS;
 import static dev.morphia.query.filters.Filters.*;
 import static dev.morphia.query.updates.UpdateOperators.set;
+import static dev.morphia.query.updates.UpdateOperators.unset;
 import static java.lang.System.currentTimeMillis;
 
 public class MongoSessionDao implements SessionDao {
 
     private static final Logger logger = LoggerFactory.getLogger(MongoSessionDao.class);
+
+    private static final SecureRandom secureRandom = new SecureRandom();
+
+    /**
+     * The number of random bytes in a server-side session id. Unlike the legacy secret format, the
+     * session id carries no embedded user identity; it is meaningful only in combination with a
+     * signed session token.
+     */
+    public static final int SESSION_ID_LENGTH = 16;
 
     private ValidationHelper validationHelper;
 
@@ -59,20 +73,12 @@ public class MongoSessionDao implements SessionDao {
 
     @Override
     public Session getBySessionSecret(final String sessionSecret) {
+        return toSessionId(sessionSecret).map(this::findValidSessionById)
+                .orElseGet(() -> getByLegacySessionSecret(sessionSecret));
+    }
 
-        final ObjectId mongoUserId;
-        final MongoSessionSecret mongoSessionSecret;
-
-        try {
-            mongoSessionSecret = new MongoSessionSecret(sessionSecret);
-            mongoUserId = mongoSessionSecret.getContextAsObjectId();
-        } catch (IllegalArgumentException ex) {
-            throw new BadSessionSecretException(ex, "Bad Session Secret");
-        }
-
-        final MessageDigest messageDigest = getMessageDigestProvider().get();
-        final MongoUser mongoUser = getMongoUserDao().getMongoUser(mongoUserId);
-        final String sessionId = mongoSessionSecret.getSecretDigestEncoded(messageDigest, mongoUser.getPasswordHash());
+    @Override
+    public Session getSessionBySessionId(final String sessionId) {
 
         final Timestamp now = new Timestamp(currentTimeMillis());
         final Query<MongoSession> query = getDatastore().find(MongoSession.class);
@@ -91,8 +97,61 @@ public class MongoSessionDao implements SessionDao {
 
     }
 
+    /**
+     * Returns the keyed session id ({@code _id}) for the supplied credential if it is a bare
+     * server-side session id — the 32-hex shape minted by {@link #create} since sessions moved to
+     * signed tokens — or empty if the credential is the legacy self-describing secret (which must
+     * still resolve through the user-context digest path). Garbage input is likewise empty so the
+     * legacy path raises its usual {@link BadSessionSecretException}.
+     */
+    private Optional<String> toSessionId(final String sessionSecret) {
+        return isBareSessionId(sessionSecret) ? Optional.of(sessionSecret) : Optional.empty();
+    }
+
+    private static boolean isBareSessionId(final String sessionSecret) {
+
+        if (sessionSecret == null || sessionSecret.length() != SESSION_ID_LENGTH * 2) {
+            return false;
+        }
+
+        try {
+            Hex.decode(sessionSecret);
+            return true;
+        } catch (final IllegalArgumentException ex) {
+            return false;
+        }
+
+    }
+
+    private Session getByLegacySessionSecret(final String sessionSecret) {
+        final ObjectId mongoUserId;
+        final MongoSessionSecret mongoSessionSecret;
+
+        try {
+            mongoSessionSecret = new MongoSessionSecret(sessionSecret);
+            mongoUserId = mongoSessionSecret.getContextAsObjectId();
+        } catch (IllegalArgumentException ex) {
+            throw new BadSessionSecretException(ex, "Bad Session Secret");
+        }
+
+        final MessageDigest messageDigest = getMessageDigestProvider().get();
+        final MongoUser mongoUser = getMongoUserDao().getMongoUser(mongoUserId);
+        final String sessionId = mongoSessionSecret.getSecretDigestEncoded(messageDigest, mongoUser.getPasswordHash());
+
+        return findValidSessionById(sessionId);
+
+    }
+
     @Override
     public Session refresh(final String sessionSecret, final long expiry) {
+
+        // A bare server-side session id (the shape minted by create since the signed-token change)
+        // carries no user context to salt the digest with: it is already the keyed _id, so refresh it
+        // directly.
+
+        if (isBareSessionId(sessionSecret)) {
+            return doRefresh(sessionSecret, expiry);
+        }
 
         final ObjectId mongoUserId;
         final MongoSessionSecret mongoSessionSecret;
@@ -107,6 +166,12 @@ public class MongoSessionDao implements SessionDao {
         final var md = getMessageDigestProvider().get();
         final var mongoUser = getMongoUserDao().getMongoUser(mongoUserId);
         final var sessionId = mongoSessionSecret.getSecretDigestEncoded(md, mongoUser.getPasswordHash());
+
+        return doRefresh(sessionId, expiry);
+
+    }
+
+    private Session doRefresh(final String sessionId, final long expiry) {
 
         final var now = new Timestamp(currentTimeMillis());
 
@@ -150,11 +215,7 @@ public class MongoSessionDao implements SessionDao {
 
         validate(session);
 
-        final var mongoUser = getMongoUserDao().getMongoUser(session.getUser().getId());
-        final var mongoSessionSecret = new MongoSessionSecret(mongoUser.getObjectId());
-
-        final var messageDigest = getMessageDigestProvider().get();
-        final var sessionId = mongoSessionSecret.getSecretDigestEncoded(messageDigest, mongoUser.getPasswordHash());
+        final var sessionId = generateSessionId();
 
         final var mongoSession = getMapper().map(session, MongoSession.class);
         mongoSession.setType(STANDARD_ELEMENTS);
@@ -169,7 +230,7 @@ public class MongoSessionDao implements SessionDao {
         final var createdSession = getMapper().map(mongoSession, Session.class);
 
         final SessionCreation sessionCreation = new SessionCreation();
-        sessionCreation.setSessionSecret(mongoSessionSecret.getSessionSecret());
+        sessionCreation.setSessionSecret(sessionId);
         sessionCreation.setSession(createdSession);
 
         getEventPublisher().accept(Event.builder()
@@ -207,6 +268,14 @@ public class MongoSessionDao implements SessionDao {
     @Override
     public void blacklist(final String sessionSecret) {
 
+        // A bare server-side session id resolves directly; only the legacy self-describing secret
+        // carries the user context needed to scope the delete to the secret's own user.
+
+        if (isBareSessionId(sessionSecret)) {
+            deleteLegacySession(sessionSecret, null);
+            return;
+        }
+
         final ObjectId mongoUserId;
         final MongoSessionSecret mongoSessionSecret;
 
@@ -221,10 +290,21 @@ public class MongoSessionDao implements SessionDao {
         final MongoUser mongoUser = getMongoUserDao().getMongoUser(mongoUserId);
         final String sessionId = mongoSessionSecret.getSecretDigestEncoded(messageDigest, mongoUser.getPasswordHash());
 
+        deleteLegacySession(sessionId, mongoUser);
+
+    }
+
+    @Override
+    public void deleteSessionBySessionId(final String sessionId) {
+        deleteLegacySession(sessionId, null);
+    }
+
+    private void deleteLegacySession(final String sessionId, final MongoUser mongoUser) {
+
         final Query<MongoSession> query = getDatastore().find(MongoSession.class);
 
-        query.filter(eq("_id", sessionId))
-             .filter(eq("user", mongoUser));
+        query.filter(eq("_id", sessionId));
+        if (mongoUser != null) query.filter(eq("user", mongoUser));
 
         final var existing = query.first();
 
@@ -249,13 +329,90 @@ public class MongoSessionDao implements SessionDao {
 
     }
 
-    private void deleteAllSessionsForUser(final String userId) {
+    @Override
+    public void deleteSessionsForUser(final String userId) {
 
         final MongoUser mongoUser = getMongoUserDao().getMongoUser(userId);
+
+        final List<MongoSession> sessions = getDatastore()
+                .find(MongoSession.class)
+                .filter(eq("user", mongoUser))
+                .iterator()
+                .toList();
+
+        sessions.forEach(mongoSession -> {
+            getDatastore()
+                    .find(MongoSession.class)
+                    .filter(eq("_id", mongoSession.getSessionId()))
+                    .delete();
+            final var deletedSession = getMapper().map(mongoSession, Session.class);
+            getEventPublisher().accept(Event.builder()
+                    .argument(deletedSession)
+                    .named(SESSION_DELETED)
+                    .build());
+        });
+
+    }
+
+    /**
+     * Clears the profile reference from every {@link MongoSession} linked to the supplied profile. Used when a
+     * profile is soft-deleted (#169) so that live sessions do not continue resolving the deleted profile as the
+     * request scope's current profile. Publishes a {@code SESSION_UPDATED} event for each modified session.
+     *
+     * @param mongoProfile the profile which was soft-deleted
+     */
+    public void clearProfileReferences(final MongoProfile mongoProfile) {
+
+        final List<MongoSession> sessions = getDatastore()
+                .find(MongoSession.class)
+                .filter(eq("profile", mongoProfile))
+                .iterator()
+                .toList();
+
+        sessions.forEach(mongoSession -> {
+
+            final var query = getDatastore().find(MongoSession.class)
+                    .filter(eq("_id", mongoSession.getSessionId()));
+
+            new UpdateBuilder()
+                    .with(unset("profile"))
+                    .execute(query, new UpdateOptions().upsert(false));
+
+            final var updatedSession = getMapper().map(mongoSession, Session.class);
+            updatedSession.setProfile(null);
+
+            getEventPublisher().accept(Event.builder()
+                    .argument(updatedSession)
+                    .named(SESSION_UPDATED)
+                    .build());
+
+        });
+
+    }
+
+    private Session findValidSessionById(final String sessionId) {
+
+        final Timestamp now = new Timestamp(currentTimeMillis());
         final Query<MongoSession> query = getDatastore().find(MongoSession.class);
 
-        query.filter(eq("user", mongoUser));
-        query.delete();
+        query.filter(and(eq("_id", sessionId)));
+
+        final MongoSession mongoSession = query.first();
+
+        if (mongoSession == null) {
+            throw new NoSessionException("Session not valid.");
+        } else if (mongoSession.getExpiry().before(now)) {
+            throw new SessionExpiredException("Session expired.");
+        }
+
+        return getMapper().map(mongoSession, Session.class);
+
+    }
+
+    private static String generateSessionId() {
+        final var bytes = new byte[SESSION_ID_LENGTH];
+        secureRandom.nextBytes(bytes);
+        return Hex.encode(bytes);
     }
 
     public void validate(final Session session) {

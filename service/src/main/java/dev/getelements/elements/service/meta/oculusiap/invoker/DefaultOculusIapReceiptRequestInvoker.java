@@ -38,12 +38,18 @@ public class DefaultOculusIapReceiptRequestInvoker implements OculusIapReceiptRe
                 .post(entity);
 
         try(response) {
-            final var success = response.getStatusInfo() == Response.Status.OK;
+            // Compare numeric status codes, not StatusType identity -- Jersey may hand back a different
+            // StatusType instance for a 200 than the Response.Status.OK enum constant, which made this always
+            // evaluate to false and silently overwrite Meta's real success:true with false (#101).
+            final var success = response.getStatus() == Response.Status.OK.getStatusCode();
             final var responseEntity = response.readEntity(OculusIapVerifyReceiptResponse.class);
             responseEntity.setSuccess(success);
             return responseEntity;
         }  catch (Exception e) {
-            throw new OculusIapVerifyReceiptGraphErrorException(response.readEntity(String.class));
+            // The response is already closed at this point, so the failure detail comes from the
+            // exception itself rather than attempting to re-read the entity.
+            throw new OculusIapVerifyReceiptGraphErrorException(
+                    e.getMessage() != null ? e.getMessage() : e.toString());
         }
     }
 
@@ -71,7 +77,10 @@ public class DefaultOculusIapReceiptRequestInvoker implements OculusIapReceiptRe
 
             return response.readEntity(OculusIapConsumeResponse.class);
         } catch (Exception e) {
-            throw new OculusIapVerifyReceiptGraphErrorException(response.readEntity(String.class));
+            // The response is already closed at this point, so the failure detail comes from the
+            // exception itself rather than attempting to re-read the entity.
+            throw new OculusIapVerifyReceiptGraphErrorException(
+                    e.getMessage() != null ? e.getMessage() : e.toString());
         }
     }
 

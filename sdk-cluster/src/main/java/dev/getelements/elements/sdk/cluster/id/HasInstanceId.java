@@ -22,8 +22,8 @@ public interface HasInstanceId {
     }
 
     /**
-     * Return and {@link Optional<InstanceId>}. If this can't determine the node id, then this must return an empty instance
-     * of {@link Optional}.  Unlinke {@link #getInstanceId())}, this makes no distinction between a missing and an invalid
+     * Return and {@link Optional} of {@link InstanceId}. If this can't determine the node id, then this must return an empty instance
+     * of {@link Optional}.  Unlinke {@link #getInstanceId()}, this makes no distinction between a missing and an invalid
      * id.
      *
      * @return an {@link Optional} of instance id

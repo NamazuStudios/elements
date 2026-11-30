@@ -95,7 +95,7 @@ public record RemoteElementAddress(
     }
 
     /**
-     * Returns a new {@link RemoteElementAddress} with the supplied {@link RemoteInstanceAddress}
+     * Returns a new {@link RemoteElementAddress} with the supplied {@link RemoteInstanceSelector}
      * @param remoteInstanceSelector the remote instance selector
      * @return the remote instance selector
      */
