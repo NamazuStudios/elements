@@ -326,6 +326,29 @@ Rules:
 4. **Metadata**: on session open the server pushes `INSTANCE_METADATA`; thereafter on change (Phase 2's new metadata service). The registry's routing snapshot sorts by the metadata's load signal. The `quality` random-double placeholder stays until the capacity model (deferred) replaces it.
 5. **Address format fix**: `JndiSrvInstanceDiscoveryService` currently emits JeroMQ-flavored `tcp://` addresses; it must emit `ws://`/`wss://host:port/cluster/v1` (matching the scheme-inference pattern the loader already uses).
 
+## Health-check restoration (added 2026-11-30, Phase 2 scope)
+
+Requested during execution: restore the cluster health check so it reports **all nodes on the cluster**, like the pre-3.0 `checkRemoteInvokerStatus` did. The wire models survived on `main` — `InvokerHealthStatus` (priorities, connectedPeers), `RoutingHealthStatus` (applicationNodeRoutingTable), `DiscoveryHealthStatus` (knownHosts), all carried by `HealthStatus` — so this needs **no sdk-model change** to ship a compatible report.
+
+Old feed vs new feed:
+
+| Old (rt / JeroMQ) | New (WebSocket fabric) |
+|---|---|
+| `RemoteInvokerStatus` per NodeId+route, priority double | `InstanceMetadata` per instance: id, state, quality, cpu/mem |
+| two-tier connection machinery | one session per peer, registry snapshot |
+| `getAllRemoteInvokerStatuses()` (deleted with rt) | `RemoteInvokerRegistry.getAllInstanceMetadata()` (Phase 2) |
+
+New check design — `checkClusterNodeStatus(HealthChecklist)` in `DefaultHealthStatusService`:
+
+1. Pull the registry snapshot: `remoteInvokerRegistry.getAllInstanceMetadata()`.
+2. Populate `InvokerHealthStatus.connectedPeers` with each READY peer's connect address (format-compatible with the old report).
+3. Populate `InvokerHealthStatus.priorities` with one line per instance: `instanceId address: state (cpu%, mem%)` — richer than the old priority string, same slot.
+4. Cross-reference `DiscoveryHealthStatus.knownHosts`: instances known to discovery but not READY surface as explicitly unhealthy/degraded entries rather than silently vanishing (the old check marked unreachable known hosts as unhealthy — keep that behavior).
+5. The per-peer connection state from the registry's peer state machine (READY / DIALING / BACKOFF / PRUNED) rides along in the report line, giving operators connection-health visibility the old check lacked.
+
+Sequencing: gated on Phase 2 (the registry is the data source; no implementation exists before it). The health check itself is a thin consumer of the snapshot — estimated 1 day once Phase 2 lands, and it doubles as the first real consumer validating the registry's read path.
+
+
 ## Wiring & dual-mode launch
 
 ```
