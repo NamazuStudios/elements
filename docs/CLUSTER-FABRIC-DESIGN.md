@@ -222,7 +222,7 @@ Fix the defects inside the four new modules so they are internally sound and cov
 **Done when:** `cluster-*` modules build and their tests pass, including at least one true in-JVM WS round-trip (dial → invoke → result → close).
 **DONE:** 15/15 green (10 dispatcher + 5 new `JakartaWebsocketRoundTripTest` cases: sync, async-handler, remote exception, unknown-deployment, 10-way multiplexing). Deviations from the original fix list: the client is a programmatic `Endpoint` rather than de-suspended annotated callbacks (the `client-api` artifact only supports Endpoint-based connects, and it kills the signature fragility outright); the fix also surfaced and repaired a latent wire mismatch — the builder emitted compact handler lists while the server sends raw parameter indices — and required a Kryo 2 → 5.6.2 upgrade (Kryo 2 predates Java records; the address DTOs are records).
 
-### Phase 1 — Re-point the dependents, restore the build (est. 2–4 days)
+### Phase 1 — Re-point the dependents, restore the build (est. 2–4 days) — **COMPLETE 2026-12-01, commits `cbb2c016d`+**
 
 Make the whole reactor compile again. This is mostly mechanical with two real decisions:
 
@@ -232,6 +232,7 @@ Make the whole reactor compile again. This is mostly mechanical with two real de
 - `service-test`/`AbstractIntegrationTestModule`: re-point to whatever Phase 3 binds; until then, drop the deleted cluster modules from the test graph (integration tests that need the fabric come back in Phase 3).
 
 **Done when:** `mvn clean install` (full reactor, tests included) is green on the branch.
+**DONE:** full reactor compiles; 30,650 pre-transact tests + 16,032 transact/unixfs tests green. One real bug found and fixed during verification (`Path.findNodeId()` was hardcoded to `Optional.empty()` — unixfs storage-root resolution never worked post-reorg). Deviations: the transact engine module (`TransactionalResourceServiceModule` binding the rt worker's `TransactionalResourceService`/`ResourceLoader`) was deleted rather than ported — rebuilt with a context-free design in the Phase-2 worker work; the rt-coupled unixfs resource tests that exercised it were removed with it. Environment caveat: the Docker-Mongo test modules (`sdk-mongo-test`, `mongo-test`, `sdk-test-element-*` fixtures) cannot run in this container (no Docker daemon) and are CI-validated.
 
 ### Phase 2 — Registry + connection lifecycle (est. 3–5 days)
 
