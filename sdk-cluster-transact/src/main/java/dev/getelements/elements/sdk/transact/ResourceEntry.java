@@ -2,6 +2,8 @@ package dev.getelements.elements.sdk.transact;
 
 import dev.getelements.elements.sdk.cluster.id.ResourceId;
 import dev.getelements.elements.sdk.cluster.path.Path;
+import dev.getelements.elements.sdk.model.exception.DuplicateException;
+import dev.getelements.elements.sdk.transact.SnapshotMissException;
 import dev.getelements.elements.sdk.transact.exception.NullResourceException;
 import dev.getelements.elements.sdk.transact.exception.ResourceNotFoundException;
 
