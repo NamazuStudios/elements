@@ -33,6 +33,7 @@ import static java.lang.String.format;
  *
  * <h2>Configuration keys (prefix {@code dev.getelements.elements.cluster.})</h2>
  * <table>
+ *     <caption>Cluster client configuration keys</caption>
  *     <tr><th>Key</th><th>Values</th><th>Default</th></tr>
  *     <tr><td>{@code discovery.type}</td><td>{@code jndi | static}</td><td>{@code jndi}</td></tr>
  *     <tr><td>{@code discovery.static.hosts}</td><td>comma-separated ws[s]:// addresses</td><td>empty</td></tr>
@@ -42,8 +43,10 @@ import static java.lang.String.format;
  */
 public class ClusterClientGuiceModule extends PrivateModule {
 
+    /** Selects the discovery implementation: {@code jndi} or {@code static}. */
     public static final String DISCOVERY_TYPE = Constants.CONFIG_PREFIX + "discovery.type";
 
+    /** Comma-separated ws[s]:// host list used when discovery.type is {@code static}. */
     public static final String DISCOVERY_STATIC_HOSTS = Constants.CONFIG_PREFIX + "discovery.static.hosts";
 
     private final com.google.inject.Provider<Properties> configurationSupplier;
