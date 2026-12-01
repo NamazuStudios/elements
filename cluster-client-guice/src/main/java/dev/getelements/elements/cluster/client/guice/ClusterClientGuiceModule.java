@@ -1,0 +1,143 @@
+package dev.getelements.elements.cluster.client.guice;
+
+import com.google.inject.PrivateModule;
+import com.google.inject.Provides;
+import com.google.inject.Singleton;
+import com.google.inject.name.Named;
+import dev.getelements.elements.cluster.client.JakartaWebsocketRemoteInvoker;
+import dev.getelements.elements.cluster.client.JndiSrvInstanceDiscoveryService;
+import dev.getelements.elements.cluster.client.StandardRemoteInvokerRegistry;
+import dev.getelements.elements.cluster.client.StaticInstanceDiscoveryService;
+import dev.getelements.elements.cluster.common.Constants;
+import dev.getelements.elements.cluster.common.kryo.KryoInstance;
+import dev.getelements.elements.cluster.common.kryo.KryoPayloadReader;
+import dev.getelements.elements.cluster.common.kryo.KryoPayloadWriter;
+import dev.getelements.elements.sdk.cluster.remote.RemoteInvokerRegistry;
+import dev.getelements.elements.sdk.cluster.remote.service.local.InstanceDiscoveryService;
+import dev.getelements.elements.sdk.util.io.PayloadReader;
+import dev.getelements.elements.sdk.util.io.PayloadWriter;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Properties;
+import java.util.concurrent.TimeUnit;
+
+import static com.google.inject.name.Names.named;
+import static java.lang.String.format;
+
+/**
+ * Installs the cluster fabric's client bindings: discovery (JNDI SRV or static host list, per
+ * configuration), the {@link RemoteInvokerRegistry} with its dial-on-demand peer connections, and
+ * the Kryo codec pair. The server-side bindings live in {@code ClusterServerGuiceModule}; a node
+ * installs this module in every mode, and the server module only in worker mode.
+ *
+ * <h2>Configuration keys (prefix {@code dev.getelements.elements.cluster.})</h2>
+ * <table>
+ *     <caption>Cluster client configuration keys</caption>
+ *     <tr><th>Key</th><th>Values</th><th>Default</th></tr>
+ *     <tr><td>{@code discovery.type}</td><td>{@code jndi | static}</td><td>{@code jndi}</td></tr>
+ *     <tr><td>{@code discovery.static.hosts}</td><td>comma-separated ws[s]:// addresses</td><td>empty</td></tr>
+ *     <tr><td>{@code srv.query}</td><td>DNS SRV query template</td><td>{@code _elements._tcp.internal}</td></tr>
+ *     <tr><td>{@code srv.servers}</td><td>comma-separated DNS servers to consult</td><td>empty (system resolver)</td></tr>
+ * </table>
+ */
+public class ClusterClientGuiceModule extends PrivateModule {
+
+    /** Selects the discovery implementation: {@code jndi} or {@code static}. */
+    public static final String DISCOVERY_TYPE = Constants.CONFIG_PREFIX + "discovery.type";
+
+    /** Comma-separated ws[s]:// host list used when discovery.type is {@code static}. */
+    public static final String DISCOVERY_STATIC_HOSTS = Constants.CONFIG_PREFIX + "discovery.static.hosts";
+
+    private final com.google.inject.Provider<Properties> configurationSupplier;
+
+    public ClusterClientGuiceModule(final com.google.inject.Provider<Properties> configurationSupplier) {
+        this.configurationSupplier = configurationSupplier;
+    }
+
+    @Override
+    protected void configure() {
+
+        bind(String.class).annotatedWith(named(Constants.SRV_QUERY))
+                .toProvider(providerFor(Constants.SRV_QUERY, "_elements._tcp.internal"));
+        bind(String.class).annotatedWith(named(Constants.SRV_SERVERS))
+                .toProvider(providerFor(Constants.SRV_SERVERS, ""));
+        bind(String.class).annotatedWith(named(DISCOVERY_TYPE))
+                .toProvider(providerFor("discovery.type", "jndi"));
+        bind(String.class).annotatedWith(named(DISCOVERY_STATIC_HOSTS))
+                .toProvider(providerFor("discovery.static.hosts", ""));
+
+        bind(PayloadReader.class).to(KryoPayloadReader.class).asEagerSingleton();
+        bind(PayloadWriter.class).to(KryoPayloadWriter.class).asEagerSingleton();
+
+        expose(InstanceDiscoveryService.class);
+        expose(RemoteInvokerRegistry.class);
+        expose(PayloadReader.class);
+        expose(PayloadWriter.class);
+
+    }
+
+    private com.google.inject.Provider<String> providerFor(final String suffix, final String fallback) {
+        return () -> {
+            final var properties = configurationSupplier.get();
+            return properties.getProperty(Constants.CONFIG_PREFIX + suffix, fallback);
+        };
+    }
+
+    @Provides
+    InstanceDiscoveryService provideDiscoveryService(
+            @Named(DISCOVERY_TYPE) final String discoveryType,
+            @Named(DISCOVERY_STATIC_HOSTS) final String staticHosts,
+            @Named(Constants.SRV_QUERY) final String srvQuery,
+            @Named(Constants.SRV_SERVERS) final String srvServers) {
+
+        final var normalized = discoveryType == null ? "jndi" : discoveryType.trim().toLowerCase();
+
+        return switch (normalized) {
+
+            case "static" -> {
+                final var addresses = Arrays.stream(staticHosts.split(","))
+                        .map(String::trim)
+                        .filter(s -> !s.isEmpty())
+                        .toList();
+                yield new StaticInstanceDiscoveryService(addresses);
+            }
+
+            case "jndi" -> new JndiSrvInstanceDiscoveryService(srvQuery, srvServers);
+
+            default -> throw new IllegalArgumentException(
+                    format("Unknown %s: %s (expected jndi or static)", DISCOVERY_TYPE, discoveryType));
+
+        };
+
+    }
+
+    @Provides
+    @Singleton
+    RemoteInvokerRegistry provideRemoteInvokerRegistry(
+            final InstanceDiscoveryService instanceDiscoveryService,
+            final PayloadWriter payloadWriter,
+            final PayloadReader payloadReader) {
+
+        final var registry = new StandardRemoteInvokerRegistry(
+                instanceDiscoveryService,
+                hostInfo -> {
+                    final var invoker = new JakartaWebsocketRemoteInvoker();
+                    invoker.connect(hostInfo.address(), payloadWriter, payloadReader, 10, TimeUnit.SECONDS);
+                    return invoker;
+                });
+
+        // Start the feed only after the registry has subscribed, then announce the hosts the
+        // feed already knows.
+        if (instanceDiscoveryService instanceof StaticInstanceDiscoveryService staticDiscovery) {
+            staticDiscovery.start();
+            registry.rediscover();
+        } else if (instanceDiscoveryService instanceof JndiSrvInstanceDiscoveryService jndiDiscovery) {
+            jndiDiscovery.start();
+        }
+
+        return registry;
+
+    }
+
+}

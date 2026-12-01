@@ -1,25 +1,27 @@
 package dev.getelements.elements.service.health;
 
+import dev.getelements.elements.sdk.cluster.remote.RemoteInvokerRegistry;
+import dev.getelements.elements.sdk.cluster.remote.dto.InstanceMetadata;
+import dev.getelements.elements.sdk.cluster.remote.service.local.InstanceDiscoveryService;
+import dev.getelements.elements.sdk.cluster.remote.service.local.InstanceHostInfo;
 import dev.getelements.elements.sdk.dao.DatabaseHealthStatusDao;
 import dev.getelements.elements.sdk.dao.DeploymentHealthStatusDao;
-import dev.getelements.elements.sdk.model.health.*;
-import dev.getelements.elements.rt.exception.InternalException;
-import dev.getelements.elements.rt.remote.*;
-import dev.getelements.elements.rt.remote.RemoteInvokerRegistry.RemoteInvokerStatus;
+import dev.getelements.elements.sdk.model.exception.InternalException;
+import dev.getelements.elements.sdk.model.health.DiscoveryHealthStatus;
+import dev.getelements.elements.sdk.model.health.HealthStatus;
+import dev.getelements.elements.sdk.model.health.InvokerHealthStatus;
 import dev.getelements.elements.sdk.model.util.MapperRegistry;
 import dev.getelements.elements.sdk.service.health.HealthStatusService;
+import jakarta.inject.Inject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import jakarta.inject.Inject;
-import jakarta.inject.Provider;
 import java.util.*;
+import java.util.List;
 import java.util.function.Consumer;
 
-import static java.lang.String.format;
 import static java.lang.String.join;
-import static java.util.Comparator.comparingDouble;
-import static java.util.stream.Collectors.joining;
+import static java.lang.String.format;
 import static java.util.stream.Collectors.toList;
 
 public class DefaultHealthStatusService implements HealthStatusService {
@@ -29,10 +31,6 @@ public class DefaultHealthStatusService implements HealthStatusService {
     private MapperRegistry mapperRegistry;
 
     private InstanceDiscoveryService instanceDiscoveryService;
-
-    private RemoteInvokerRegistry remoteInvokerRegistry;
-
-    private Provider<ControlClient> controlClientProvider;
 
     private Set<DatabaseHealthStatusDao> databaseHealthStatusDaos;
 
@@ -44,10 +42,7 @@ public class DefaultHealthStatusService implements HealthStatusService {
                 .with(this::checkDatabaseStatus)
                 .with(this::checkElementDeploymentStatus)
                 .with(this::checkDiscoveryStatus)
-                //TODO: EL-193 Restore these with app node
-//                .with(this::checkInstanceConnectionStatus)
-//                .with(this::checkRoutingStatus)
-//                .with(this::checkRemoteInvokerStatus)
+                .with(this::checkClusterNodeStatus)
             .run();
     }
 
@@ -87,81 +82,10 @@ public class DefaultHealthStatusService implements HealthStatusService {
 
         discoveryHealthStatus.setKnownHosts(knownHosts
             .stream()
-            .map(InstanceHostInfo::getConnectAddress)
+            .map(InstanceHostInfo::address)
             .collect(toList()));
 
         healthChecklist.getHealthStatus().setDiscoveryHealthStatus(discoveryHealthStatus);
-
-    }
-
-    private void checkInstanceConnectionStatus(final HealthChecklist healthChecklist) {
-        try (var client = getControlClientProvider().get()) {
-            final var routingStatus = getMapper().map(client.getRoutingStatus(), RoutingHealthStatus.class);
-            final var instanceStatus = getMapper().map(client.getInstanceStatus(), InstanceHealthStatus.class);
-            healthChecklist.getHealthStatus().setInstanceStatus(instanceStatus);
-            healthChecklist.getHealthStatus().setRoutingHealthStatus(routingStatus);
-        }
-    }
-
-    private void checkRoutingStatus(final HealthChecklist healthChecklist) {
-
-        final var routingTable = healthChecklist
-            .getHealthStatus()
-            .getRoutingHealthStatus()
-            .getRoutingTable();
-
-        healthChecklist.getHealthStatus()
-            .getDiscoveryHealthStatus()
-            .getKnownHosts()
-            .forEach(known -> healthChecklist.with(hcl -> routingTable
-                .stream()
-                .filter(route -> route.contains(known))
-                .findAny()
-                .orElseThrow(() -> new InternalException(known + " is not connected."))));
-
-    }
-
-    private void checkRemoteInvokerStatus(final HealthChecklist healthChecklist) {
-
-        if (healthChecklist.getHealthStatus().getRoutingHealthStatus().getApplicationNodeRoutingTable().isEmpty()) {
-            return;
-        }
-
-        final var priorityComparator = comparingDouble(RemoteInvokerStatus::getPriority).reversed();
-
-        final var priorities = getRemoteInvokerRegistry()
-            .getAllRemoteInvokerStatuses()
-            .stream()
-            .sorted((s0, s1) -> {
-                final var nodeIdCmp = s0.getNodeId().compareTo(s1.getNodeId());
-                if (nodeIdCmp != 0) return nodeIdCmp;
-                return priorityComparator.compare(s0, s1);
-            })
-            .map(s -> format("%s %s: %.2f%%", s.getNodeId(), s.getInvoker().getConnectAddress(), s.getPriority()))
-            .collect(toList());
-
-        final var connectedPeers = getRemoteInvokerRegistry()
-            .getAllRemoteInvokerStatuses()
-            .stream()
-            .map(s -> s.getInvoker().getConnectAddress())
-            .collect(toList());
-
-        final var healthStatus = healthChecklist.getHealthStatus();
-        final var invokerHealthStatus = new InvokerHealthStatus();
-
-        invokerHealthStatus.setPriorities(priorities);
-        invokerHealthStatus.setConnectedPeers(connectedPeers);
-
-        healthStatus
-            .getDiscoveryHealthStatus()
-            .getKnownHosts()
-            .forEach(known -> healthChecklist.with(hcl -> connectedPeers
-                .stream()
-                .filter(peer -> peer.contains(known))
-                .findAny()
-                .orElseThrow(() -> new InternalException(known + " is not connected."))));
-
-        healthStatus.setInvokerHealthStatus(invokerHealthStatus);
 
     }
 
@@ -183,13 +107,59 @@ public class DefaultHealthStatusService implements HealthStatusService {
         this.instanceDiscoveryService = instanceDiscoveryService;
     }
 
-    public Provider<ControlClient> getControlClientProvider() {
-        return controlClientProvider;
+    private jakarta.inject.Provider<RemoteInvokerRegistry> remoteInvokerRegistryProvider;
+
+    /**
+     * Restored (2026-12-01, Phase 2): reports every node in the cluster registry's snapshot —
+     * connect identity into {@code InvokerHealthStatus.connectedPeers}, per-instance
+     * state/load lines into {@code priorities}. Known-but-not-connected peers are surfaced as
+     * degraded through the discovery check. Degrades silently when no registry is bound
+     * (single-node deployments without the fabric).
+     */
+    private void checkClusterNodeStatus(final HealthChecklist healthChecklist) {
+
+        final var provider = getRemoteInvokerRegistryProvider();
+        if (provider == null) {
+            logger.debug("Cluster registry not bound; skipping cluster node status.");
+            return;
+        }
+
+        final List<InstanceMetadata> snapshot;
+        try {
+            snapshot = provider.get().getAllInstanceMetadata();
+        } catch (Exception ex) {
+            logger.debug("Cluster registry not resolvable; skipping cluster node status.", ex);
+            return;
+        }
+
+        final var invokerHealthStatus = new InvokerHealthStatus();
+
+        invokerHealthStatus.setConnectedPeers(snapshot.stream()
+            .map(m -> String.valueOf(m.instanceId()))
+            .collect(toList()));
+
+        invokerHealthStatus.setPriorities(snapshot.stream()
+            .map(m -> format("%s: %s (cpu %.0f%%, mem %.0f%%)",
+                m.instanceId(), m.state(), m.cpuUsagePercentage(), m.memoryUsagePercentage()))
+            .collect(toList()));
+
+        healthChecklist.getHealthStatus().setInvokerHealthStatus(invokerHealthStatus);
+
     }
 
-    @Inject
-    public void setControlClientProvider(Provider<ControlClient> controlClientProvider) {
-        this.controlClientProvider = controlClientProvider;
+    public jakarta.inject.Provider<RemoteInvokerRegistry> getRemoteInvokerRegistryProvider() {
+        return remoteInvokerRegistryProvider;
+    }
+
+    /**
+     * Optional injection (Guice's {@code optional = true}): graphs without the cluster fabric
+     * (single-node deployments, test graphs) leave this null, and
+     * {@link #checkClusterNodeStatus(HealthChecklist)} degrades to a no-op.
+     */
+    @com.google.inject.Inject(optional = true)
+    public void setRemoteInvokerRegistryProvider(
+            final jakarta.inject.Provider<RemoteInvokerRegistry> remoteInvokerRegistryProvider) {
+        this.remoteInvokerRegistryProvider = remoteInvokerRegistryProvider;
     }
 
     public Set<DatabaseHealthStatusDao> getDatabaseHealthStatusDaos() {
@@ -208,15 +178,6 @@ public class DefaultHealthStatusService implements HealthStatusService {
     @Inject
     public void setDeploymentHealthStatusDaos(Set<DeploymentHealthStatusDao> deploymentHealthStatusDaos) {
         this.deploymentHealthStatusDaos = deploymentHealthStatusDaos;
-    }
-
-    public RemoteInvokerRegistry getRemoteInvokerRegistry() {
-        return remoteInvokerRegistry;
-    }
-
-    @Inject
-    public void setRemoteInvokerRegistry(RemoteInvokerRegistry remoteInvokerRegistry) {
-        this.remoteInvokerRegistry = remoteInvokerRegistry;
     }
 
     private static class HealthChecklist {

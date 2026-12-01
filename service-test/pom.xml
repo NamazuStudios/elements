@@ -19,6 +19,18 @@
     <dependencies>
         <dependency>
             <groupId>dev.getelements.elements</groupId>
+            <artifactId>sdk-cluster-transact-unixfs-guice</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>dev.getelements.elements</groupId>
+            <artifactId>cluster-client</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>dev.getelements.elements</groupId>
             <artifactId>sdk</artifactId>
         </dependency>
         <dependency>
@@ -121,15 +133,11 @@
         </dependency>
         <dependency>
             <groupId>dev.getelements.elements</groupId>
-            <artifactId>guice</artifactId>
+            <artifactId>common-guice</artifactId>
         </dependency>
         <dependency>
             <groupId>dev.getelements.elements</groupId>
-            <artifactId>rt-jersey-guice</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>dev.getelements.elements</groupId>
-            <artifactId>rt-server-testkit</artifactId>
+            <artifactId>common-jersey-guice</artifactId>
         </dependency>
 
         <dependency>

@@ -8,7 +8,7 @@ import dev.getelements.elements.dao.mongo.model.index.MongoIndexPlan;
 import dev.getelements.elements.dao.mongo.model.index.MongoIndexPlanStep;
 import dev.getelements.elements.dao.mongo.model.metadata.MongoMetadata;
 import dev.getelements.elements.dao.mongo.model.schema.MongoMetadataSpec;
-import dev.getelements.elements.rt.exception.InternalException;
+import dev.getelements.elements.sdk.model.exception.InternalException;
 import dev.getelements.elements.sdk.cluster.path.Path;
 import dev.getelements.elements.sdk.dao.Indexable;
 import dev.getelements.elements.sdk.dao.index.IndexPlanner;

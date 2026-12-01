@@ -1,40 +1,30 @@
-<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0"
-         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
-
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <groupId>dev.getelements.elements</groupId>
     <artifactId>eci-elements</artifactId>
-
     <name>Namazu Elements</name>
     <version>${revision}</version>
     <packaging>pom</packaging>
-
     <scm>
         <url>https://github.com/NamazuStudios/elements</url>
         <connection>scm:git:https://github.com/NamazuStudios/elements.git</connection>
         <developerConnection>scm:git:git@github.com:NamazuStudios/elements.git</developerConnection>
     </scm>
-
     <repositories>
         <repository>
             <id>jitpack.io</id>
             <url>https://jitpack.io</url>
         </repository>
     </repositories>
-
     <licenses>
         <license>
             <name>Mozilla Public License 2.0</name>
             <url>https://github.com/NamazuStudios/elements/blob/main/LICENSE.txt</url>
         </license>
     </licenses>
-
     <url>https://namazustudios.com</url>
-
     <description>Namazu Elements is an Open Source Backend for Games</description>
-
     <developers>
         <developer>
             <name>Keith Hudnall</name>
@@ -47,59 +37,34 @@
             <organization>Namazu Studios LLC</organization>
         </developer>
     </developers>
-
     <modules>
+        <module>cluster-server</module>
+        <module>cluster-server-guice</module>
+        <module>cluster-client</module>
+        <module>cluster-client-guice</module>
         <module>common-util</module>
         <module>common-servlet</module>
         <module>rest-api</module>
         <module>service</module>
         <module>service-guice</module>
         <module>mongo-dao</module>
-        <module>setup</module>
-        <module>guice</module>
+        <module>common-guice</module>
         <module>rest-guice</module>
-        <module>rt-common</module>
-        <module>rt-jeromq</module>
-        <module>rt-jeromq-guice</module>
-        <module>rt-server</module>
-        <module>rt-server-git</module>
-        <module>rt-server-simple</module>
-        <module>rt-server-simple-guice</module>
-        <module>rt-server-cluster</module>
-        <module>rt-server-cluster-guice</module>
-        <module>rt-server-cluster-jeromq</module>
-        <module>rt-server-cluster-jeromq-guice</module>
-        <module>rt-server-cluster-node</module>
-        <module>rt-server-cluster-node-jeromq</module>
-        <module>rt-server-cluster-node-jeromq-guice</module>
-        <module>rt-server-transact</module>
-        <module>rt-server-transact-unixfs</module>
-        <module>rt-server-transact-unixfs-guice</module>
-        <module>rt-server-transact-guice</module>
-        <module>rt-server-cluster-node-guice</module>
-        <module>rt-fst</module>
-        <module>rt-fst-guice</module>
-        <module>rt-kryo</module>
-        <module>rt-kryo-guice</module>
-        <module>rt-jackson</module>
-        <module>rt-jackson-guice</module>
-        <module>rt-server-guice</module>
-        <module>rt-jersey</module>
-        <module>rt-jersey-guice</module>
+        <module>sdk-cluster-transact</module>
+        <module>sdk-cluster-transact-unixfs</module>
+        <module>sdk-cluster-transact-unixfs-guice</module>
+        <module>sdk-cluster-transact-guice</module>
+        <module>common-jersey</module>
+        <module>common-jersey-guice</module>
         <module>docker-config</module>
         <module>common-git</module>
         <module>common-jetty</module>
         <module>cdn-serve</module>
         <module>deployment-jetty</module>
-        <module>app-node</module>
-        <module>rt-server-testkit</module>
         <module>service-test</module>
         <module>doc-serve-jetty</module>
         <module>mongo-test</module>
         <module>common-servlet-guice</module>
-        <module>rpc-api</module>
-        <module>rpc-api-guice</module>
-        <module>rpc-api-jetty</module>
         <module>mongo-guice</module>
         <module>migrate</module>
         <module>jetty-ws</module>
@@ -138,8 +103,9 @@
         <module>common-mapstruct</module>
         <module>cdn-serve-guice</module>
         <module>code-serve-guice</module>
+        <module>cluster-common</module>
+        <module>cluster-common-kryo</module>
     </modules>
-
     <properties>
         <revision>3.9.0-SNAPSHOT</revision>
         <test.suites>**/*UnitTestSuite.java</test.suites>
@@ -196,6 +162,7 @@
         <mongo.java.driver.version>4.10.2</mongo.java.driver.version>
         <flow.sdk.version>0.4.0</flow.sdk.version>
         <kotlin.version>1.9.25</kotlin.version>
+        <kotlinx-coroutines.version>1.8.0</kotlinx-coroutines.version>
         <google.android.publisher.api.version>v3-rev20261022-2.0.0</google.android.publisher.api.version>
         <google-api-client.version>2.0.0</google-api-client.version>
         <near-java-api.version>0.2.0</near-java-api.version>
@@ -210,7 +177,7 @@
         <jakarta.activation.version>2.1.3</jakarta.activation.version>
         <opencsv.version>5.7.1</opencsv.version>
         <android.publisher.services.version>v3-rev46-1.25.0</android.publisher.services.version>
-        <kryo.version>2.21.1</kryo.version>
+        <kryo.version>5.6.2</kryo.version>
         <fst.version>3.0.1</fst.version>
         <m2e.apt.activation>jdt_apt</m2e.apt.activation>
         <mapstruct.version>1.6.2</mapstruct.version>
@@ -222,7 +189,6 @@
         <shrinkwrap.version>3.3.4</shrinkwrap.version>
         <api.classifier>${project.groupId}.api</api.classifier>
     </properties>
-
     <dependencies>
         <dependency>
             <groupId>org.slf4j</groupId>
@@ -236,13 +202,12 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
-
     <dependencyManagement>
         <dependencies>
             <!-- First-party Dependencies -->
             <dependency>
                 <groupId>dev.getelements.elements</groupId>
-                <artifactId>guice</artifactId>
+                <artifactId>common-guice</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -337,103 +302,32 @@
             </dependency>
             <dependency>
                 <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-cluster</artifactId>
+                <artifactId>sdk-cluster-transact</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-cluster</artifactId>
-                <version>${project.version}</version>
-                <classifier>tests</classifier>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-cluster-node</artifactId>
+                <artifactId>sdk-cluster-transact-unixfs</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-testkit</artifactId>
+                <artifactId>sdk-cluster-transact-unixfs-guice</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-transact</artifactId>
+                <artifactId>sdk-cluster-transact-guice</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-transact-unixfs</artifactId>
+                <artifactId>common-jersey</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-transact-unixfs-guice</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-transact-guice</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-cluster-guice</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-common</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-jeromq</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-jeromq-guice</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-jersey</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-jersey-guice</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-cluster-jeromq</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-cluster-jeromq-guice</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-fst</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-fst-guice</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-kryo</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-kryo-guice</artifactId>
+                <artifactId>common-jersey-guice</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -458,21 +352,6 @@
             </dependency>
             <dependency>
                 <groupId>dev.getelements.elements</groupId>
-                <artifactId>rpc-api</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rpc-api-jetty</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rpc-api-guice</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
                 <artifactId>rest-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -488,11 +367,6 @@
             </dependency>
             <dependency>
                 <groupId>dev.getelements.elements</groupId>
-                <artifactId>app-node</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
                 <artifactId>common-git</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -504,41 +378,6 @@
             <dependency>
                 <groupId>dev.getelements.elements</groupId>
                 <artifactId>jetty-ws-test</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-git</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-guice</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-jackson</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-jackson-guice</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-simple</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-simple-guice</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -669,12 +508,32 @@
             </dependency>
             <dependency>
                 <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-cluster-node-jeromq</artifactId>
+                <artifactId>cluster-common</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>dev.getelements.elements</groupId>
-                <artifactId>rt-server-cluster-node-jeromq-guice</artifactId>
+                <artifactId>cluster-common-kryo</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.getelements.elements</groupId>
+                <artifactId>cluster-client</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.getelements.elements</groupId>
+                <artifactId>cluster-client-guice</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.getelements.elements</groupId>
+                <artifactId>cluster-server</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.getelements.elements</groupId>
+                <artifactId>cluster-server-guice</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- Third-party Dependencies -->
@@ -910,7 +769,7 @@
                 <version>${jakarta.xml.bind.api.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.esotericsoftware.kryo</groupId>
+                <groupId>com.esotericsoftware</groupId>
                 <artifactId>kryo</artifactId>
                 <version>${kryo.version}</version>
             </dependency>
@@ -958,6 +817,11 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <dependency>
+                <groupId>org.javolution</groupId>
+                <artifactId>javolution-core-java</artifactId>
+                <version>${javolution.version}</version>
+            </dependency>
             <!-- Jersey BOM -->
             <dependency>
                 <groupId>org.glassfish.jersey</groupId>
@@ -974,6 +838,16 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
+            <!--
+                Depend on the "-jvm" artifact directly rather than the multiplatform "kotlinx-coroutines-core"
+                artifact. Maven does not understand Gradle module metadata, so resolving the plain artifact
+                pulls the common/metadata variant instead of the actual JVM classes.
+            -->
+            <dependency>
+                <groupId>org.jetbrains.kotlinx</groupId>
+                <artifactId>kotlinx-coroutines-core-jvm</artifactId>
+                <version>${kotlinx-coroutines.version}</version>
+            </dependency>
             <!-- Third Party Dependencies (With Specific Exclusions) -->
             <dependency>
                 <groupId>com.fasterxml.jackson</groupId>
@@ -982,7 +856,6 @@
                 <scope>import</scope>
                 <type>pom</type>
             </dependency>
-
             <dependency>
                 <groupId>io.swagger.core.v3</groupId>
                 <artifactId>swagger-jaxrs2-jakarta</artifactId>
@@ -1179,7 +1052,6 @@
             <!-- End Dependencies -->
         </dependencies>
     </dependencyManagement>
-
     <build>
         <plugins>
             <!-- Sets Java 21 -->
@@ -1328,7 +1200,6 @@
             </plugin>
         </plugins>
     </build>
-
     <profiles>
         <profile>
             <id>github-publish</id>
@@ -1419,5 +1290,4 @@
             </build>
         </profile>
     </profiles>
-
 </project>

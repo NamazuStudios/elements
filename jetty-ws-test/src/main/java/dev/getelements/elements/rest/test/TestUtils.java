@@ -1,8 +1,6 @@
 package dev.getelements.elements.rest.test;
 
 import com.google.inject.Injector;
-import dev.getelements.elements.rt.transact.JournalTransactionalResourceServicePersistenceEnvironment;
-import dev.getelements.elements.rt.transact.unix.UnixFSJournalTransactionalPersistenceDriver;
 import jakarta.ws.rs.client.Client;
 import jakarta.ws.rs.core.Response;
 
@@ -35,8 +33,7 @@ public class TestUtils {
     }
 
     /**
-     * Creates a test case with the {@link JournalTransactionalResourceServicePersistenceEnvironment} backed by the
-     * {@link UnixFSJournalTransactionalPersistenceDriver}
+     * Creates a test case from the embedded REST API integration test module's injector.
      *
      * @param testClass the type to construct
      * @param <T> the type to return
