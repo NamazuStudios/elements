@@ -1,6 +1,7 @@
 package dev.getelements.elements.sdk.transact.unixfs;
 
-import dev.getelements.elements.rt.exception.ResourceNotFoundException;
+import dev.getelements.elements.sdk.transact.exception.NullResourceException;
+import dev.getelements.elements.sdk.transact.exception.ResourceNotFoundException;
 import dev.getelements.elements.sdk.cluster.id.ResourceId;
 import dev.getelements.elements.sdk.transact.ResourceContents;
 import dev.getelements.elements.sdk.util.FinallyAction;

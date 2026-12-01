@@ -5,7 +5,7 @@ import javolution.io.Struct;
 /**
  * Header type for the {@link UnixFSTransactionJournal}.
  */
-class UnixFSJournalHeader extends Struct {
+public class UnixFSJournalHeader extends Struct {
 
     /**
      * The magic bits of hte file.
@@ -25,6 +25,6 @@ class UnixFSJournalHeader extends Struct {
     /**
      * The counter governing the entire state of the transaction journal.
      */
-    final UnixFSAtomicLongData counter = inner(new UnixFSAtomicLongData());
+    public final UnixFSAtomicLongData counter = inner(new UnixFSAtomicLongData());
 
 }

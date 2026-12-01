@@ -1,13 +1,14 @@
 package dev.getelements.elements.sdk.transact;
 
 import dev.getelements.elements.sdk.cluster.path.Path;
-import dev.getelements.elements.rt.exception.InternalException;
-import dev.getelements.elements.rt.exception.ResourceNotFoundException;
+import dev.getelements.elements.sdk.model.exception.InternalException;
+import dev.getelements.elements.sdk.transact.exception.ResourceNotFoundException;
 import dev.getelements.elements.sdk.cluster.id.ResourceId;
 import dev.getelements.elements.sdk.cluster.id.TaskId;
 import dev.getelements.elements.sdk.util.FinallyAction;
 import dev.getelements.elements.sdk.util.Monitor;
 import org.slf4j.Logger;
+import dev.getelements.elements.sdk.model.exception.DuplicateException;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
@@ -54,7 +55,7 @@ public class StandardSnapshot implements Snapshot {
     }
 
     @Override
-    public Stream<ResourceService.Listing> list(final Path path) {
+    public Stream<ResourceListing> list(final Path path) {
 
         check(path);
 
@@ -65,10 +66,7 @@ public class StandardSnapshot implements Snapshot {
                 .takeWhile(mapEntry -> path.matches(mapEntry.getKey()))
                 .filter(mapEntry -> mapEntry.getValue().isPresent())
                 .map(mapEntry -> {
-                    final var result = new SimpleResourceServiceListing();
-                    result.setPath(mapEntry.getKey());
-                    result.setResourceId(mapEntry.getValue().getOriginalResourceId());
-                    return result;
+                    return new ResourceListing(mapEntry.getKey(), mapEntry.getValue().getOriginalResourceId());
                 });
 
         final var datastoreStream = getDataStore()
@@ -80,10 +78,7 @@ public class StandardSnapshot implements Snapshot {
                 })
                 .map(listing -> {
                     try (var entry = listing.open()) {
-                        final var result = new SimpleResourceServiceListing();
-                        result.setPath(listing.getPath());
-                        result.setResourceId(entry.getResourceId());
-                        return result;
+                        return new ResourceListing(listing.getPath(), entry.getResourceId());
                     }
                 });
 

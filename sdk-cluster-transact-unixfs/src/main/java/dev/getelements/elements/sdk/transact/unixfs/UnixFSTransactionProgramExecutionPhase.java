@@ -43,7 +43,7 @@ public enum UnixFSTransactionProgramExecutionPhase {
      * @param bitmask the bitmask
      * @return the bitmask
      */
-    static Stream<UnixFSTransactionProgramExecutionPhase> enabledPhasesFor(final long bitmask) {
+    public static Stream<UnixFSTransactionProgramExecutionPhase> enabledPhasesFor(final long bitmask) {
         return Stream.of(values()).filter(executionPhase -> executionPhase.isEnabled(bitmask));
     }
 

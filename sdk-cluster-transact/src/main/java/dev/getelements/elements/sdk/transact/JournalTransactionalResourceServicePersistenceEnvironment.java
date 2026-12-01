@@ -27,7 +27,15 @@ import static java.util.function.Predicate.not;
 import static java.util.stream.Collectors.toList;
 import static org.slf4j.LoggerFactory.getLogger;
 
-public class JournalTransactionalResourceServicePersistenceEnvironment implements TransactionalResourceServicePersistence {
+public class JournalTransactionalResourceServicePersistenceEnvironment
+        implements TransactionalResourceServicePersistence, PersistenceEnvironment {
+
+    @Override
+    public void start() {}
+
+    @Override
+    public void stop() {}
+
 
     private static final Logger logger = getLogger(JournalTransactionalResourceServicePersistenceEnvironment.class);
 
@@ -434,7 +442,7 @@ public class JournalTransactionalResourceServicePersistenceEnvironment implement
                         .ifPresent(TaskEntry::delete);
             }
 
-            return SimpleResourceServiceUnlink.from(originalResourceId, removed);
+            return new UnlinkResource(originalResourceId, removed);
 
         }
 
@@ -463,8 +471,8 @@ public class JournalTransactionalResourceServicePersistenceEnvironment implement
                     .collect(toList())
                     .stream()
                     .map(listing -> {
-                        final var entry = snapshot.getResourceEntry(listing.getResourceId());
-                        final var resourceId = listing.getResourceId();
+                        final var entry = snapshot.getResourceEntry(listing.resourceId());
+                        final var resourceId = listing.resourceId();
                         entry.delete();
                         snapshot.findTaskEntry(resourceId).ifPresent(TaskEntry::delete);
                         return resourceId;

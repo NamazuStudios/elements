@@ -10,7 +10,7 @@ import dev.getelements.elements.sdk.model.goods.UpdateItemRequest;
 import dev.getelements.elements.sdk.model.inventory.ItemLedgerEntry;
 import dev.getelements.elements.sdk.model.inventory.ItemLedgerEventType;
 import dev.getelements.elements.sdk.model.user.User;
-import dev.getelements.elements.rt.exception.BadRequestException;
+import dev.getelements.elements.sdk.model.exception.InvalidDataException;
 
 import dev.getelements.elements.sdk.service.goods.ItemService;
 import jakarta.inject.Inject;
@@ -76,7 +76,7 @@ public class SuperuserItemService implements ItemService {
         Optional.ofNullable(itemRequest.getMetadataSpecId())
                 .map(id -> getMetadataSpecDao()
                         .findActiveMetadataSpec(id)
-                        .orElseThrow(() -> new BadRequestException("Unknown metadata spec id: " + id)))
+                        .orElseThrow(() -> new InvalidDataException("Unknown metadata spec id: " + id)))
                 .ifPresent(item::setMetadataSpec);
 
         final Item result = getItemDao().createItem(item);

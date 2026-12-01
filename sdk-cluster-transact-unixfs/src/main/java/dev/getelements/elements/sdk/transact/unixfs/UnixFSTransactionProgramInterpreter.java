@@ -1,6 +1,6 @@
 package dev.getelements.elements.sdk.transact.unixfs;
 
-import dev.getelements.elements.rt.exception.InternalException;
+import dev.getelements.elements.sdk.model.exception.InternalException;
 import dev.getelements.elements.sdk.cluster.path.Path;
 import dev.getelements.elements.sdk.cluster.id.ResourceId;
 import org.slf4j.Logger;

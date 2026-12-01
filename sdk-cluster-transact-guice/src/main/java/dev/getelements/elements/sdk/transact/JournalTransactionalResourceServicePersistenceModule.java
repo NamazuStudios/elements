@@ -1,7 +1,7 @@
 package dev.getelements.elements.sdk.transact;
 
 import com.google.inject.PrivateModule;
-import dev.getelements.elements.rt.PersistenceEnvironment;
+import dev.getelements.elements.sdk.transact.PersistenceEnvironment;
 
 public class JournalTransactionalResourceServicePersistenceModule extends PrivateModule {
 

@@ -1,19 +1,22 @@
 package dev.getelements.elements.jetty;
 
 import com.google.inject.AbstractModule;
+import com.google.inject.PrivateModule;
 import dev.getelements.elements.cdnserve.guice.FileSystemCdnGitLoaderModule;
+import dev.getelements.elements.cluster.common.kryo.KryoInstance;
+import dev.getelements.elements.cluster.common.kryo.KryoPayloadReader;
+import dev.getelements.elements.cluster.common.kryo.KryoPayloadWriter;
 import dev.getelements.elements.config.DefaultConfigurationSupplier;
 import dev.getelements.elements.config.FacebookBuiltinPermissionsSupplier;
 import dev.getelements.elements.dao.mongo.guice.MongoDaoElementModule;
 import dev.getelements.elements.guice.ConfigurationModule;
 import dev.getelements.elements.guice.FacebookBuiltinPermissionsModule;
 import dev.getelements.elements.sdk.mongo.guice.MongoSdkElementModule;
+import dev.getelements.elements.sdk.util.io.PayloadReader;
+import dev.getelements.elements.sdk.util.io.PayloadWriter;
 import dev.getelements.elements.service.guice.MetaIapReceiptInvokerModule;
 import dev.getelements.elements.service.guice.ServicesElementModule;
 import dev.getelements.elements.common.jersey.guice.JerseyHttpClientModule;
-import dev.getelements.elements.sdk.cluster.kryo.guice.KryoPayloadReaderWriterModule;
-import dev.getelements.elements.rt.remote.guice.*;
-import dev.getelements.elements.rt.remote.jeromq.guice.*;
 import dev.getelements.elements.sdk.guice.RootElementRegistryModule;
 import dev.getelements.elements.sdk.model.annotation.FacebookPermission;
 import dev.getelements.elements.service.guice.AppleIapReceiptInvokerModule;
@@ -62,18 +65,25 @@ public class ElementsCoreModule extends AbstractModule {
         install(new JerseyHttpClientModule());
         install(new FileSystemCdnGitLoaderModule());
 
-        // Old cluster code which needs to be replaced
-        install(new RandomInstanceIdModule());
-        install(new InstanceDiscoveryServiceModule(configurationSupplier));
-        install(new JeroMQSecurityModule());
-        install(new ClusterContextFactoryModule());
-        install(new JeroMQInstanceConnectionServiceModule());
-        install(new JeroMQRemoteInvokerModule());
-        install(new JeroMQControlClientModule());
-        install(new SimpleRemoteInvokerRegistryModule());
-        install(new KryoPayloadReaderWriterModule());
-        install(new SimpleInstanceModule());
+        // Cluster codec: the Kryo payload reader/writer used by the cluster fabric's
+        // WebSocket transport. Connection and dispatch bindings arrive with the Phase-3
+        // rebuild (see docs/CLUSTER-FABRIC-DESIGN.md).
+        install(new KryoPayloadCodecModule());
 
+    }
+
+    /**
+     * Provides the fabric's codec pair from {@link KryoInstance}. Replaces the deleted
+     * {@code rt-kryo-guice} module's {@code KryoPayloadReaderWriterModule}.
+     */
+    public static class KryoPayloadCodecModule extends PrivateModule {
+        @Override
+        protected void configure() {
+            bind(PayloadReader.class).to(KryoPayloadReader.class);
+            bind(PayloadWriter.class).to(KryoPayloadWriter.class);
+            expose(PayloadReader.class);
+            expose(PayloadWriter.class);
+        }
     }
 
 }

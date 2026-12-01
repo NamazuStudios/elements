@@ -2,7 +2,7 @@ package dev.getelements.elements.sdk.transact.unixfs;
 
 import com.google.common.collect.Streams;
 import dev.getelements.elements.sdk.cluster.path.Path;
-import dev.getelements.elements.rt.exception.InternalException;
+import dev.getelements.elements.sdk.model.exception.InternalException;
 import dev.getelements.elements.sdk.transact.PathIndex;
 import dev.getelements.elements.sdk.transact.ResourceEntry;
 import org.slf4j.Logger;

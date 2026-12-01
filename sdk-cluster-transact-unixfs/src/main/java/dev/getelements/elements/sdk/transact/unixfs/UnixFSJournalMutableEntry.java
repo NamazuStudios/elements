@@ -13,7 +13,7 @@ import java.util.function.Consumer;
 import static dev.getelements.elements.sdk.transact.unixfs.UnixFSTransactionProgramExecutionPhase.CLEANUP;
 import static dev.getelements.elements.sdk.transact.unixfs.UnixFSTransactionProgramExecutionPhase.COMMIT;
 
-class UnixFSJournalMutableEntry implements TransactionJournal.MutableEntry {
+public class UnixFSJournalMutableEntry implements TransactionJournal.MutableEntry {
 
     private static final Logger logger = LoggerFactory.getLogger(UnixFSJournalMutableEntry.class);
 

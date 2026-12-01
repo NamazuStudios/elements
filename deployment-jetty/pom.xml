@@ -19,6 +19,11 @@
     <dependencies>
         <dependency>
             <groupId>dev.getelements.elements</groupId>
+            <artifactId>cluster-common</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>dev.getelements.elements</groupId>
             <artifactId>sdk-model</artifactId>
         </dependency>
         <dependency>
