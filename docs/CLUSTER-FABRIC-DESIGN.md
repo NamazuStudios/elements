@@ -247,7 +247,7 @@ The missing heart: who knows about which peers, and who dials them.
 
 **Done when:** two instances of `jetty-ws` on one machine, discovery fed by a static host list, complete a remote invocation end-to-end through `RemoteInvokerRegistry`.
 
-### Phase 3 — Wiring, dual-mode launch, auth (est. 3–5 days)
+### Phase 3 — Wiring, dual-mode launch, auth (est. 3–5 days) — **IMPLEMENTED 2026-12-01, commits `fb6c78fcc`+; in signoff review — CI validating**
 
 - `cluster-client-guice` / `cluster-server-guice` modules following the repo's pairing convention; bind `RemoteInvocationDispatcher`, the registry, discovery (JNDI SRV + a `StaticInstanceDiscoveryService` for tests/local), `KryoPayloadReaderWriterModule` equivalents.
 - `deployment-jetty`: programmatic registration of the server endpoint at `/cluster/v1` (decided 2026-11-30 — the WIP's `/remote` path is wrong and gets renamed) with its `ServerEndpointConfig.Configurator` — one line of surface, gated by mode.
