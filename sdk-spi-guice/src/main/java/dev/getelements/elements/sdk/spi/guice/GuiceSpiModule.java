@@ -370,6 +370,7 @@ public class GuiceSpiModule extends PrivateModule {
                             ? element.getServiceLocator().getInstance(aClass, export.name())
                             : element.getServiceLocator().getInstance(aClass);
 
+                    ownKeys.add(key);
                     bind(key).toProvider(provider);
                     expose(key);
 
