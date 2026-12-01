@@ -2,11 +2,13 @@ package dev.getelements.elements.cluster.common
 
 import dev.getelements.elements.cluster.common.dto.Envelope
 import dev.getelements.elements.cluster.common.dto.Envelope.Type.INSTANCE_METADATA
+import dev.getelements.elements.cluster.common.dto.Envelope.Type.METADATA_REQUEST
 import dev.getelements.elements.cluster.common.dto.Envelope.Type.INVOCATION
 import dev.getelements.elements.cluster.common.dto.Envelope.Type.INVOCATION_ERROR
 import dev.getelements.elements.cluster.common.dto.Envelope.Type.INVOCATION_RESULT
 import dev.getelements.elements.cluster.common.dto.Envelope.Type.NULL
 import dev.getelements.elements.cluster.common.dto.InstanceMetadataEnvelope
+import dev.getelements.elements.cluster.common.dto.MetadataRequestEnvelope
 import dev.getelements.elements.cluster.common.dto.InvocationEnvelope
 import dev.getelements.elements.cluster.common.dto.InvocationErrorEnvelope
 import dev.getelements.elements.cluster.common.dto.InvocationResultEnvelope
@@ -57,6 +59,7 @@ class BinaryPayloadReaderDecoder : Decoder.Binary<Envelope> {
             INVOCATION_ERROR -> payloadReader.read(InvocationErrorEnvelope::class.java, bytes)
             INVOCATION_RESULT -> payloadReader.read(InvocationResultEnvelope::class.java, bytes)
             INSTANCE_METADATA -> payloadReader.read(InstanceMetadataEnvelope::class.java, bytes)
+            METADATA_REQUEST -> payloadReader.read(MetadataRequestEnvelope::class.java, bytes)
             else -> throw IllegalArgumentException("Unknown envelope type $envelopeType")
         }
 

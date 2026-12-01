@@ -55,7 +55,13 @@ sealed interface Envelope {
         /**
          * Indicates an [InstanceMetadataEnvelope] carrying metadata describing a cluster instance.
          */
-        INSTANCE_METADATA
+        INSTANCE_METADATA,
+
+        /**
+         * Requests an [InstanceMetadataEnvelope] with the server's current metadata. Sent by the
+         * client after the handshake; carries no payload. Appended 2026-12-01 (append-only rule).
+         */
+        METADATA_REQUEST
 
     }
 

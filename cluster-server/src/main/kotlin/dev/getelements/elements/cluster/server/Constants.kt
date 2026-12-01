@@ -16,4 +16,7 @@ object Constants {
     @JvmField
     val INVOCATION_DISPATCHER = "dev.getelements.elements.cluster.server.invocation.dispatcher"
 
+    @JvmField
+    val INSTANCE_METADATA_SERVICE = "dev.getelements.elements.cluster.server.instance.metadata.service"
+
 }

@@ -8,6 +8,7 @@ import dev.getelements.elements.cluster.common.dto.Envelope.Type.INVOCATION_ERRO
 import dev.getelements.elements.cluster.common.dto.Envelope.Type.INVOCATION_RESULT
 import dev.getelements.elements.cluster.common.dto.InstanceMetadataEnvelope
 import dev.getelements.elements.cluster.common.dto.InvocationEnvelope
+import dev.getelements.elements.cluster.common.dto.MetadataRequestEnvelope
 import dev.getelements.elements.cluster.common.dto.InvocationErrorEnvelope
 import dev.getelements.elements.cluster.common.dto.InvocationResultEnvelope
 import dev.getelements.elements.sdk.Subscription
@@ -127,6 +128,14 @@ class JakartaWebsocketRemoteInvoker : Endpoint(), InstanceRemoteInvoker {
         session.addMessageHandler(object : MessageHandler.Whole<Envelope> {
             override fun onMessage(envelope: Envelope) = this@JakartaWebsocketRemoteInvoker.onMessage(envelope)
         })
+        // Request current instance metadata: the server's session-open push can arrive before
+        // this handler is installed, so the client explicitly asks (METADATA_REQUEST, appended
+        // to the wire per the append-only rule).
+        try {
+            session.getBasicRemote().sendObject(MetadataRequestEnvelope())
+        } catch (ex: Exception) {
+            logger.warn("Failed to send metadata request on {}", session.id, ex)
+        }
         (config.userProperties[CONNECTED_FUTURE] as? CompletableFuture<Session>)?.complete(session)
         logger.debug("Session connected: {}", session.id)
     }

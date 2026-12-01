@@ -4,9 +4,11 @@ import dev.getelements.elements.cluster.common.BinaryPayloadReaderDecoder
 import dev.getelements.elements.cluster.common.BinaryPayloadWriterEncoder
 import dev.getelements.elements.cluster.common.dto.Envelope
 import dev.getelements.elements.cluster.common.dto.Envelope.Type.INVOCATION
+import dev.getelements.elements.cluster.common.dto.Envelope.Type.METADATA_REQUEST
 import dev.getelements.elements.cluster.common.dto.InvocationEnvelope
 import dev.getelements.elements.cluster.common.dto.InvocationErrorEnvelope
 import dev.getelements.elements.cluster.common.dto.InvocationResultEnvelope
+import dev.getelements.elements.cluster.common.dto.MetadataRequestEnvelope
 import dev.getelements.elements.cluster.common.dto.InvocationResultEnvelope.Mode
 import dev.getelements.elements.cluster.server.Constants.INVOCATION_DISPATCHER
 import dev.getelements.elements.sdk.cluster.remote.RemoteInvocationDispatcher
@@ -15,6 +17,7 @@ import dev.getelements.elements.sdk.cluster.remote.dto.InvocationError
 import dev.getelements.elements.sdk.cluster.remote.dto.InvocationResult
 import jakarta.websocket.CloseReason
 import jakarta.websocket.EncodeException
+import jakarta.websocket.OnClose
 import jakarta.websocket.EndpointConfig
 import jakarta.websocket.OnError
 import jakarta.websocket.OnMessage
@@ -47,19 +50,31 @@ class JakartaWebsocketInvocationEndpoint() {
 
     lateinit var dispatcher: RemoteInvocationDispatcher
 
+    /**
+     * The instance's metadata service, injected via user properties alongside the dispatcher. On
+     * attach the current [InstanceMetadata] is pushed to the peer; thereafter the service pushes
+     * on every change. Optional: a node may serve the endpoint without metadata publication
+     * (e.g. bare transport tests) — the peer then routes without metadata.
+     */
+    var instanceMetadataService: StandardClusterInstanceMetadataService? = null
+
     @OnOpen
     fun onOpen(session: Session, config: EndpointConfig) {
         dispatcher = requireNotNull(config.userProperties[INVOCATION_DISPATCHER] as? RemoteInvocationDispatcher) {
             "Missing $INVOCATION_DISPATCHER in endpoint user properties. Register this endpoint " +
             "programmatically with a ClusterServerEndpointConfig."
         }
+        instanceMetadataService =
+            config.userProperties[Constants.INSTANCE_METADATA_SERVICE] as? StandardClusterInstanceMetadataService
         session.maxBinaryMessageBufferSize = Constants.MAX_FRAME_BYTES
+        instanceMetadataService?.attach(session)
     }
 
     @OnMessage
     fun onMessage(session: Session, envelope: Envelope) {
         when (envelope.type) {
             INVOCATION -> doDispatch(session, envelope as InvocationEnvelope)
+            METADATA_REQUEST -> instanceMetadataService?.pushTo(session)
             else -> {
                 logger.error("Unsupported envelope type {}, closing session {}", envelope.type, session.id)
                 session.close(CloseReason(CloseReason.CloseCodes.CANNOT_ACCEPT, "Unsupported envelope type ${envelope.type}"))
@@ -95,6 +110,11 @@ class JakartaWebsocketInvocationEndpoint() {
         } catch (ex: Exception) {
             logger.error("Failed to send response envelope for session {}", session.id, ex)
         }
+    }
+
+    @OnClose
+    fun onClose(session: Session, closeReason: CloseReason) {
+        instanceMetadataService?.detach(session)
     }
 
     @OnError

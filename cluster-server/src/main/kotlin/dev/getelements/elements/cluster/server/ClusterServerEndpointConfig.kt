@@ -20,10 +20,11 @@ import jakarta.websocket.server.ServerEndpointConfig
  * init(EndpointConfig)} find them. A bare annotation-scanned endpoint cannot inject these — which
  * is why registration at bootstrap uses this config, not the annotation alone.
  */
-class ClusterServerEndpointConfig(
+class ClusterServerEndpointConfig @JvmOverloads constructor(
     dispatcher: RemoteInvocationDispatcher,
     payloadWriter: PayloadWriter,
-    payloadReader: PayloadReader
+    payloadReader: PayloadReader,
+    instanceMetadataService: StandardClusterInstanceMetadataService? = null
 ) : ServerEndpointConfig by ServerEndpointConfig.Builder.create(
     JakartaWebsocketInvocationEndpoint::class.java,
     Constants.ENDPOINT_PATH
@@ -33,11 +34,14 @@ class ClusterServerEndpointConfig(
     .build() {
 
     private val properties = HashMap<String, Any>(
-        mapOf(
-            INVOCATION_DISPATCHER to dispatcher,
-            BinaryPayloadWriterEncoder.PAYLOAD_WRITER to payloadWriter,
-            BinaryPayloadReaderDecoder.PAYLOAD_READER to payloadReader
-        )
+        buildMap {
+            put(INVOCATION_DISPATCHER, dispatcher)
+            put(BinaryPayloadWriterEncoder.PAYLOAD_WRITER, payloadWriter)
+            put(BinaryPayloadReaderDecoder.PAYLOAD_READER, payloadReader)
+            if (instanceMetadataService != null) {
+                put(Constants.INSTANCE_METADATA_SERVICE, instanceMetadataService)
+            }
+        }
     )
 
     override fun getUserProperties(): MutableMap<String, Any> = properties
