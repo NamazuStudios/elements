@@ -1,6 +1,7 @@
 # Elements Cluster Fabric — Current State & Completion Plan
 
 **Status:** WIP documentation and completion plan, drafted from branch `feature/issue-10-cluster-fabric` (HEAD `4d6af8d07`, 2026-11-30). **All five open questions resolved 2026-11-30** (answers recorded as note replies on this document): endpoint path is `/cluster/v1`; `SchedulerContext` is deleted, not ported; the persistent-multiplexed connection model is confirmed; auth rides the OIDC-era minted-session machinery; `@ElementEventConsumer` scanning verified empirically.
+**Execution status 2026-12-01:** Phases 0 and 1 **complete and pushed** (branch head `a0106a116` — merge of main + transport fixes + full-reactor build restoration; 46,682 tests green locally, Docker-Mongo modules CI-validated, "Branch Build" in progress at push time). Next: **Phase 2** — registry, connection lifecycle, metadata push (incl. capacity-state flagging), and the restored cluster health check.
 
 **Scope:** This document records what the cluster-fabric branch actually contains today — the module reorg, the WebSocket transport, the wire protocol, the dispatch pipeline — verified by building the new modules and running their tests. It then lists the known defects in the WIP code and the remaining work, phased, to finalize the feature tracked by [elements#10](https://github.com/NamazuStudios/elements/issues/10).
 
@@ -179,7 +180,7 @@ Found by reading the new modules line-by-line; none are speculative:
 
 Verified by searching the whole tree: **no production code references the new `cluster.*` packages yet.** The four new modules are islands. Specifically:
 
-1. **Dependent tier does not compile.** 13 modules still reference the deleted `dev.getelements.elements.rt.*` namespace; the load-bearing ones are `jetty-ws` (`ElementsCoreModule` imports `rt.remote.guice.*` / `rt.remote.jeromq.guice.*`; `ElementsModuleDefaults` imports JeroMQ security constants), `service-test` (`AbstractIntegrationTestModule` installs the deleted JeroMQ modules), `sdk-cluster-transact*` (`SchedulerContext` lived in `rt-common`), `service` (6 files importing `rt.exception.*`), `mongo-dao` (3 files), `common-git`, `deployment-jetty` (`AppServeModuleDefaults` imports `rt.Constants.*`), and `cluster-client` itself (one leftover). `rest-guice`/`doc-serve-jetty` references are already commented out.
+1. **~~Dependent tier does not compile.~~ RESOLVED (Phase 1, 2026-12-01, commit `cbb2c016d`).** All 13 modules re-pointed off the deleted `dev.getelements.elements.rt.*` namespace; the full reactor compiles and 46,682 tests pass locally. Remaining `rt.*` occurrences are config-key *strings* only (Phase 4's rename with its migration table).
 
 2. **No `RemoteInvokerRegistry` implementation.** The interface (`getAllInstanceMetadata`, `getBestRemoteInvoker(selector)`, `getAllRemoteInvokers(selector)`) survives in `sdk-cluster`, and the routing strategies (`DefaultRoutingStrategy`, `BroadcastRoutingStrategy`, aggregates) still consume it — but every implementation was deleted with `rt-server-cluster`.
 
