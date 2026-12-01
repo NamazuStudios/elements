@@ -30,8 +30,14 @@ public class MongoMatchmakingApplicationConfigurationDaoTest extends MongoApplic
         success.setMethod("success");
         success.setService(service);
 
+        final var hostOrchestration = new ElementServiceReference();
+        hostOrchestration.setElementName("dev.getelements.test.element.a");
+        hostOrchestration.setServiceType("dev.getelements.test.HostOrchestrationStrategy");
+        hostOrchestration.setServiceName("some-host-orchestration");
+
         final var config = new MatchmakingApplicationConfiguration();
         config.setSuccess(success);
+        config.setHostOrchestration(hostOrchestration);
         config.setMaxProfiles(MIN_PROFILE_CAP);
 
         return config;
@@ -52,8 +58,13 @@ public class MongoMatchmakingApplicationConfigurationDaoTest extends MongoApplic
         final var matchmaker = new ElementServiceReference();
         matchmaker.setElementName("dev.getelements.test.element.c");
 
+        final var hostOrchestration = new ElementServiceReference();
+        hostOrchestration.setElementName("dev.getelements.test.element.d");
+        hostOrchestration.setServiceType("dev.getelements.test.HostOrchestrationStrategy");
+
         config.setSuccess(success);
         config.setMatchmaker(matchmaker);
+        config.setHostOrchestration(hostOrchestration);
         config.setName(format("%s_updated", config.getName()));
 
         return config;
@@ -67,6 +78,9 @@ public class MongoMatchmakingApplicationConfigurationDaoTest extends MongoApplic
         assertNotNull(actual.getSuccess());
         assertEquals(actual.getSuccess(), expected.getSuccess());
         assertEquals(actual.getMatchmaker(), expected.getMatchmaker());
+        assertNotNull(actual.getHostOrchestration(),
+                "hostOrchestration was dropped by the persist/read-back round-trip (issue #251)");
+        assertEquals(actual.getHostOrchestration(), expected.getHostOrchestration());
     }
 
 }
