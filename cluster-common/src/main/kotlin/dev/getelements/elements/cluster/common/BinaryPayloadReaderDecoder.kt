@@ -21,7 +21,7 @@ import java.nio.ByteBuffer
  * [Envelope.Type] discriminator to determine the concrete envelope subtype, then delegates to a
  * [PayloadReader] to reconstruct it.
  */
-class BinaryPayloadReaderDecoder : Decoder.Binary<Envelope<Any>> {
+class BinaryPayloadReaderDecoder : Decoder.Binary<Envelope> {
 
     companion object {
 
@@ -41,14 +41,14 @@ class BinaryPayloadReaderDecoder : Decoder.Binary<Envelope<Any>> {
             ?: throw IllegalStateException("Payload writer is not set in encoder properties.")
     }
 
-    override fun decode(bytes: ByteBuffer?): Envelope<Any>? {
+    override fun decode(bytes: ByteBuffer?): Envelope? {
 
         val magic = bytes?.getInt()
 
         if (magic != Constants.ENCODER_MAGIC_HEADER)
             throw IllegalArgumentException("Magic header mismatch.")
 
-        val ordinal = bytes.getInt(0)
+        val ordinal = bytes.getInt()
         val envelopeType = Envelope.Type.entries[ordinal]
 
         return when (envelopeType) {

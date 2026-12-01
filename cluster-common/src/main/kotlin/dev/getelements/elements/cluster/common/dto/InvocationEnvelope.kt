@@ -9,7 +9,7 @@ import dev.getelements.elements.sdk.cluster.remote.dto.Invocation
  * @property id the unique identifier correlating this invocation with its response
  * @property payload the invocation request
  */
-data class InvocationEnvelope(val id: String, override val payload: Invocation) : Envelope<Invocation> {
+data class InvocationEnvelope(val id: String, override val payload: Invocation) : Envelope {
 
     override val type: Envelope.Type = Envelope.Type.INVOCATION
 

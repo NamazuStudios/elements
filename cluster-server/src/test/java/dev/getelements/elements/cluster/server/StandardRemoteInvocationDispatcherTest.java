@@ -29,6 +29,7 @@ import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -282,8 +283,20 @@ public class StandardRemoteInvocationDispatcherTest {
         final var element = newElement(ELEMENT_NAME, TestService.class, serviceInstance);
 
         final var deployment = new ElementDeployment(
-                uniqueDeploymentName, null, null, null, null, null,
-                null, null, false, null, null, 0L);
+                uniqueDeploymentName,
+                uniqueDeploymentName,
+                null,
+                null,
+                java.util.Map.of(),
+                java.util.Map.of(),
+                java.util.Map.of(),
+                java.util.List.of(),
+                java.util.List.of(),
+                false,
+                false,
+                java.util.List.of(),
+                dev.getelements.elements.sdk.model.system.ElementDeploymentState.UNLOADED,
+                0L);
 
         final var runtimeRecord = new ElementRuntimeService.RuntimeRecord(
                 deployment,
@@ -291,7 +304,7 @@ public class StandardRemoteInvocationDispatcherTest {
                 false,
                 null,
                 List.of(element),
-                null, null, null, null, null, null, null, null, null);
+                List.of(), List.of(), List.of(), List.of(), Map.of(), Map.of(), List.of(), List.of(), List.of());
 
         dispatcher.onRuntimeLoaded(runtimeRecord);
 

@@ -12,7 +12,7 @@ import java.nio.ByteBuffer
  * a magic header, the envelope's [Envelope.type] ordinal, and the payload bytes produced by a [PayloadWriter].
  * Registered on client/server endpoint configs alongside [BinaryPayloadReaderDecoder], its counterpart.
  */
-class BinaryPayloadWriterEncoder : Encoder.Binary<Envelope<Any>> {
+class BinaryPayloadWriterEncoder : Encoder.Binary<Envelope> {
 
     companion object {
 
@@ -32,7 +32,7 @@ class BinaryPayloadWriterEncoder : Encoder.Binary<Envelope<Any>> {
             ?: throw IllegalStateException("Payload writer is not set in encoder properties.")
     }
 
-    override fun encode(`object`: Envelope<Any>?): ByteBuffer? {
+    override fun encode(`object`: Envelope?): ByteBuffer? {
 
         val payload = payloadWriter.write(`object`)
         val buffer = ByteBuffer.allocateDirect(Int.SIZE_BYTES * 2 + payload.size)

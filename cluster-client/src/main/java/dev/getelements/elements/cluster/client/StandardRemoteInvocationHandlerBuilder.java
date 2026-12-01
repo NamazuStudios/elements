@@ -19,6 +19,8 @@ import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.Iterator;
@@ -262,14 +264,20 @@ public class StandardRemoteInvocationHandlerBuilder<ProxyInterfaceT> {
 
         return (objects, errorConsumer) -> {
 
-            final Iterator<Method> resultHandlerMethodIterator = stream(resultHandlerMethods).iterator();
+            // The wire carries RAW parameter indices (the server replies with the parameter position
+            // of each @ResultHandler), so the consumer list is padded to the full parameter count —
+            // slots for non-@ResultHandler parameters stay null. The client-side invocation state
+            // indexes by the same raw positions.
+            final List<Consumer<InvocationResult>> padded =
+                    new ArrayList<>(Collections.nCopies(parameters.length, (Consumer<InvocationResult>) null));
 
-            return stream(resultHandlerIndices).mapToObj(index -> {
+            for (int i = 0; i < resultHandlerIndices.length; i++) {
 
-                final Object object = objects[index];
-                final Method handlerMethod = resultHandlerMethodIterator.next();
+                final int rawIndex = resultHandlerIndices[i];
+                final Object object = objects[rawIndex];
+                final Method handlerMethod = resultHandlerMethods[i];
 
-                return (Consumer<InvocationResult>) invocationResult -> {
+                padded.set(rawIndex, invocationResult -> {
                     try {
                         handlerMethod.invoke(object, invocationResult.result());
                     } catch (IllegalAccessException e) {
@@ -281,9 +289,11 @@ public class StandardRemoteInvocationHandlerBuilder<ProxyInterfaceT> {
                         final InvocationError invocationError = new InvocationError(e.getTargetException());
                         errorConsumer.acceptAndLogError(logger, invocationError);
                     }
-                };
+                });
 
-            }).collect(toList());
+            }
+
+            return padded;
 
         };
 

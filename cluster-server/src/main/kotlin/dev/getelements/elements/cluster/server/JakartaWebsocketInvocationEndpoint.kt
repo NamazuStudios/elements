@@ -1,5 +1,7 @@
 package dev.getelements.elements.cluster.server
 
+import dev.getelements.elements.cluster.common.BinaryPayloadReaderDecoder
+import dev.getelements.elements.cluster.common.BinaryPayloadWriterEncoder
 import dev.getelements.elements.cluster.common.dto.Envelope
 import dev.getelements.elements.cluster.common.dto.Envelope.Type.INVOCATION
 import dev.getelements.elements.cluster.common.dto.InvocationEnvelope
@@ -8,27 +10,60 @@ import dev.getelements.elements.cluster.common.dto.InvocationResultEnvelope
 import dev.getelements.elements.cluster.common.dto.InvocationResultEnvelope.Mode
 import dev.getelements.elements.cluster.server.Constants.INVOCATION_DISPATCHER
 import dev.getelements.elements.sdk.cluster.remote.RemoteInvocationDispatcher
-import jakarta.websocket.*
-import jakarta.websocket.server.ServerEndpoint
 import dev.getelements.elements.sdk.cluster.remote.RemoteInvocationDispatcher.ResultAsyncHandler
 import dev.getelements.elements.sdk.cluster.remote.dto.InvocationError
 import dev.getelements.elements.sdk.cluster.remote.dto.InvocationResult
+import jakarta.websocket.CloseReason
+import jakarta.websocket.EncodeException
+import jakarta.websocket.EndpointConfig
+import jakarta.websocket.OnError
+import jakarta.websocket.OnMessage
+import jakarta.websocket.OnOpen
+import jakarta.websocket.Session
+import jakarta.websocket.server.ServerEndpoint
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 
-@ServerEndpoint("/remote")
+/**
+ * Serves incoming cluster invocations over a WebSocket session. Frames arrive as binary
+ * [Envelope]s (decoded by [BinaryPayloadReaderDecoder], whose `PayloadReader` and the
+ * [RemoteInvocationDispatcher] itself are supplied via the endpoint config's user properties — see
+ * [ClusterServerEndpointConfig]).
+ *
+ * Production registration is programmatic (a `ServerEndpointConfig` built at bootstrap in
+ * `deployment-jetty`), because a bare annotation-scanned endpoint offers no way to inject the
+ * dispatcher and codec dependencies.
+ */
+@ServerEndpoint(
+    value = Constants.ENDPOINT_PATH,
+    encoders = [BinaryPayloadWriterEncoder::class],
+    decoders = [BinaryPayloadReaderDecoder::class]
+)
 class JakartaWebsocketInvocationEndpoint() {
+
+    companion object {
+        val logger: Logger = LoggerFactory.getLogger(JakartaWebsocketInvocationEndpoint::class.java)
+    }
 
     lateinit var dispatcher: RemoteInvocationDispatcher
 
     @OnOpen
     fun onOpen(session: Session, config: EndpointConfig) {
-        dispatcher = config.userProperties[INVOCATION_DISPATCHER] as RemoteInvocationDispatcher
+        dispatcher = requireNotNull(config.userProperties[INVOCATION_DISPATCHER] as? RemoteInvocationDispatcher) {
+            "Missing $INVOCATION_DISPATCHER in endpoint user properties. Register this endpoint " +
+            "programmatically with a ClusterServerEndpointConfig."
+        }
+        session.maxBinaryMessageBufferSize = Constants.MAX_FRAME_BYTES
     }
 
     @OnMessage
-    fun onMessage(session: Session, envelope: Envelope<Any>) {
+    fun onMessage(session: Session, envelope: Envelope) {
         when (envelope.type) {
             INVOCATION -> doDispatch(session, envelope as InvocationEnvelope)
-            else -> throw IllegalArgumentException("Envelope type ${envelope.type} is not supported")
+            else -> {
+                logger.error("Unsupported envelope type {}, closing session {}", envelope.type, session.id)
+                session.close(CloseReason(CloseReason.CloseCodes.CANNOT_ACCEPT, "Unsupported envelope type ${envelope.type}"))
+            }
         }
     }
 
@@ -38,11 +73,11 @@ class JakartaWebsocketInvocationEndpoint() {
 
             override fun onInvocationResult(result: InvocationResult) {
                 val mode = if (result.param() == InvocationResult.RETURN_VALUE) Mode.SYNC else Mode.ASYNC
-                session.asyncRemote.sendObject(InvocationResultEnvelope(envelope.id, mode, result.param(), result))
+                send(session, InvocationResultEnvelope(envelope.id, mode, result.param(), result))
             }
 
             override fun onInvocationError(error: InvocationError) {
-                session.asyncRemote.sendObject(InvocationErrorEnvelope(envelope.id, error))
+                send(session, InvocationErrorEnvelope(envelope.id, error))
             }
 
         }
@@ -51,9 +86,20 @@ class JakartaWebsocketInvocationEndpoint() {
 
     }
 
+    private fun send(session: Session, envelope: Envelope) {
+        try {
+            session.asyncRemote.sendObject(envelope)
+        } catch (ex: EncodeException) {
+            logger.error("Failed to encode response envelope for session {}", session.id, ex)
+            session.close(CloseReason(CloseReason.CloseCodes.UNEXPECTED_CONDITION, "Response encode failure."))
+        } catch (ex: Exception) {
+            logger.error("Failed to send response envelope for session {}", session.id, ex)
+        }
+    }
+
     @OnError
     fun onError(session: Session, throwable: Throwable) {
-
+        logger.error("Endpoint error on session {}", session.id, throwable)
     }
 
 }

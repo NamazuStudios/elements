@@ -1,10 +1,13 @@
 package dev.getelements.elements.cluster.client
 
+import dev.getelements.elements.cluster.common.BinaryPayloadReaderDecoder
+import dev.getelements.elements.cluster.common.BinaryPayloadWriterEncoder
 import dev.getelements.elements.cluster.common.dto.Envelope
 import dev.getelements.elements.cluster.common.dto.Envelope.Type.INSTANCE_METADATA
 import dev.getelements.elements.cluster.common.dto.Envelope.Type.INVOCATION_ERROR
 import dev.getelements.elements.cluster.common.dto.Envelope.Type.INVOCATION_RESULT
 import dev.getelements.elements.cluster.common.dto.InstanceMetadataEnvelope
+import dev.getelements.elements.cluster.common.dto.InvocationEnvelope
 import dev.getelements.elements.cluster.common.dto.InvocationErrorEnvelope
 import dev.getelements.elements.cluster.common.dto.InvocationResultEnvelope
 import dev.getelements.elements.sdk.Subscription
@@ -16,31 +19,160 @@ import dev.getelements.elements.sdk.cluster.remote.dto.InstanceMetadata
 import dev.getelements.elements.sdk.cluster.remote.dto.Invocation
 import dev.getelements.elements.sdk.cluster.remote.dto.InvocationResult
 import dev.getelements.elements.sdk.util.ConcurrentDequePublisher
-import jakarta.websocket.*
+import dev.getelements.elements.sdk.util.io.PayloadReader
+import dev.getelements.elements.sdk.util.io.PayloadWriter
+import jakarta.websocket.ClientEndpointConfig
+import jakarta.websocket.Decoder
+import jakarta.websocket.CloseReason
+import jakarta.websocket.DeploymentException
+import jakarta.websocket.Endpoint
+import jakarta.websocket.EndpointConfig
+import jakarta.websocket.Encoder
+import jakarta.websocket.MessageHandler
+import jakarta.websocket.Session
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
-import java.util.*
+import java.io.IOException
+import java.net.URI
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicReference
 import java.util.function.BiConsumer
 import java.util.function.Consumer
 
-@ClientEndpoint
-class JakartaWebsocketRemoteInvoker : InstanceRemoteInvoker {
+/**
+ * A {@link RemoteInvoker} which holds one persistent WebSocket session to a remote instance and
+ * multiplexes all in-flight invocations over it, correlating responses to calls by the envelope
+ * {@code id} (a fresh UUID per invocation).
+ *
+ * This is a programmatic {@link Endpoint} rather than an annotated endpoint: the
+ * {@code jakarta.websocket-client-api} artifact only exposes the {@code Endpoint}-based
+ * {@code connectToServer} overloads, and the programmatic style carries no annotation-signature
+ * fragility. Frames are decoded by the {@code BinaryPayloadReaderDecoder} declared on the
+ * {@link ClusterClientEndpointConfig}; the demultiplexing handler completes per-call futures only,
+ * never blocking a container thread.
+ */
+class JakartaWebsocketRemoteInvoker : Endpoint(), InstanceRemoteInvoker {
 
     companion object {
         val logger: Logger = LoggerFactory.getLogger(JakartaWebsocketRemoteInvoker::class.java)
+
+        /**
+         * User-properties key under which the handshake future is stashed, letting [connect]
+         * block until the container confirms the connection (see [onOpen]).
+         */
+        const val CONNECTED_FUTURE = "dev.getelements.elements.cluster.client.connected.future"
     }
 
     private val session: AtomicReference<Session> = AtomicReference()
 
-    private val operations : SortedMap<String, RemoteInvocationState> = TreeMap();
+    private val operations: MutableMap<String, RemoteInvocationState> = ConcurrentHashMap()
 
     private val instanceMetadata = AtomicReference(InstanceMetadata.DEFAULT)
 
-    private val instanceMetadataPublisher = ConcurrentDequePublisher<InstanceMetadata>(JakartaWebsocketRemoteInvoker::class.java);
+    private val instanceMetadataPublisher =
+        ConcurrentDequePublisher<InstanceMetadata>(JakartaWebsocketRemoteInvoker::class.java)
 
     private val closePublisher = ConcurrentDequePublisher<RemoteInvoker>(JakartaWebsocketRemoteInvoker::class.java)
+
+    /**
+     * Dials the remote instance at the supplied address and blocks until the WebSocket handshake
+     * completes. The supplied {@code PayloadReader}/{@code PayloadWriter} ride the endpoint
+     * config's user properties, where the codec pair finds them in {@code init(EndpointConfig)}.
+     *
+     * @param address the ws[s]://host[:port][/path] address of the remote instance
+     * @param payloadWriter serializes outgoing envelopes
+     * @param payloadReader deserializes incoming envelopes
+     * @param timeout maximum time to wait for the handshake
+     * @param unit the timeout unit
+     */
+    fun connect(
+        address: String,
+        payloadWriter: PayloadWriter,
+        payloadReader: PayloadReader,
+        timeout: Long,
+        unit: TimeUnit
+    ) {
+
+        val connected = CompletableFuture<Session>()
+
+        val config = ClusterClientEndpointConfig(
+            mapOf(
+                BinaryPayloadWriterEncoder.PAYLOAD_WRITER to payloadWriter,
+                BinaryPayloadReaderDecoder.PAYLOAD_READER to payloadReader,
+                CONNECTED_FUTURE to connected
+            )
+        )
+
+        try {
+            val container = jakarta.websocket.ContainerProvider.getWebSocketContainer()
+            container.connectToServer(this, config, URI.create(address))
+            connected.get(timeout, unit)
+        } catch (ex: TimeoutException) {
+            throw IllegalStateException("Timed out connecting to $address", ex)
+        } catch (ex: DeploymentException) {
+            throw IllegalStateException("Failed to connect to $address", ex)
+        } catch (ex: IOException) {
+            throw IllegalStateException("Failed to connect to $address", ex)
+        }
+
+    }
+
+    override fun onOpen(session: Session, config: EndpointConfig) {
+        this.session.set(session)
+        session.addMessageHandler(object : MessageHandler.Whole<Envelope> {
+            override fun onMessage(envelope: Envelope) = this@JakartaWebsocketRemoteInvoker.onMessage(envelope)
+        })
+        (config.userProperties[CONNECTED_FUTURE] as? CompletableFuture<Session>)?.complete(session)
+        logger.debug("Session connected: {}", session.id)
+    }
+
+    fun onMessage(envelope: Envelope) {
+        when (envelope.type) {
+            INVOCATION_ERROR  -> onInvocationError(envelope as InvocationErrorEnvelope)
+            INVOCATION_RESULT -> onInvocationResult(envelope as InvocationResultEnvelope)
+            INSTANCE_METADATA -> onInstanceMetadata(envelope as InstanceMetadataEnvelope)
+            else -> logger.error("Unsupported envelope type {}", envelope.type)
+        }
+    }
+
+    private fun onInvocationError(envelope: InvocationErrorEnvelope) {
+        val operation = operations[envelope.id]
+        if (operation == null) logger.error("Unknown invocation id {}", envelope.id)
+        operation?.onInvocationError(envelope)
+    }
+
+    private fun onInvocationResult(envelope: InvocationResultEnvelope) {
+        val operation = operations[envelope.id]
+        if (operation == null) logger.error("Unknown invocation id {}", envelope.id)
+        operation?.onInvocationResult(envelope)
+    }
+
+    private fun onInstanceMetadata(envelope: InstanceMetadataEnvelope) {
+        instanceMetadata.set(envelope.payload)
+        instanceMetadataPublisher.publish(envelope.payload)
+    }
+
+    override fun onError(session: Session, error: Throwable) {
+        logger.error("Session error: {}", session.id, error)
+        failAllInFlight(IllegalStateException("Remote session error.", error))
+    }
+
+    override fun onClose(session: Session, closeReason: CloseReason) {
+        logger.debug("Session closed: {} ({})", session.id, closeReason)
+        this.session.compareAndSet(session, null)
+        failAllInFlight(IllegalStateException("Remote session closed: $closeReason"))
+        closePublisher.publish(this)
+    }
+
+    private fun failAllInFlight(failure: IllegalStateException) {
+        operations.values.forEach { it.onError(failure) }
+        operations.clear()
+    }
 
     override fun invokeAsync(
         invocation: Invocation,
@@ -49,18 +181,24 @@ class JakartaWebsocketRemoteInvoker : InstanceRemoteInvoker {
     ): AsyncOperation {
 
         val id = UUID.randomUUID().toString()
-        val session = this.session.get() ?: throw IllegalStateException("Session is null.")
+        val session = this.session.get() ?: throw IllegalStateException("Not connected.")
 
         val operation = JakartaWebsocketAsyncOperation(
             id,
-            session,
-            invocation,
             asyncInvocationResultConsumerList,
             asyncInvocationErrorConsumer
         )
 
-        operations[operation.id] = operation
-        operation.send()
+        operations[id] = operation
+
+        try {
+            session.asyncRemote.sendObject(InvocationEnvelope(id, invocation))
+        } catch (ex: Exception) {
+            operations.remove(id)
+            throw IllegalStateException("Failed to send invocation $id.", ex)
+        }
+
+        operation.completion.toCompletableFuture().whenComplete { _, _ -> operations.remove(id) }
 
         return operation
 
@@ -73,65 +211,25 @@ class JakartaWebsocketRemoteInvoker : InstanceRemoteInvoker {
     ): CompletionStage<Any> {
 
         val id = UUID.randomUUID().toString()
-        val session = this.session.get() ?: throw IllegalStateException("Session is null.")
+        val session = this.session.get() ?: throw IllegalStateException("Not connected.")
 
-        val invocation = JakartaWebsocketRemoteInvocation(
+        val invocationState = JakartaWebsocketRemoteInvocation(
             id,
-            session,
-            invocation,
             asyncInvocationResultConsumerList,
             asyncInvocationErrorConsumer
         )
 
-        operations[invocation.id] = invocation
-        return invocation.send()
+        operations[id] = invocationState
 
-    }
-
-    @OnOpen
-    suspend fun onOpen(session: Session) {
-        this.session.set(session)
-    }
-
-    @OnError
-    suspend fun onError(session: Session, throwable: Throwable) {
-        operations.values.forEach { it.onError(throwable) }
-    }
-
-    @OnClose
-    suspend fun onClose(session: Session) {
-        closePublisher.publish(this)
-    }
-
-    @OnMessage
-    suspend fun onMessage(session: Session, envelope: Envelope<Any>) {
-        when (envelope.type) {
-            INVOCATION_ERROR  -> onInvocationError(envelope as InvocationErrorEnvelope)
-            INVOCATION_RESULT -> onInvocationResult(envelope as InvocationResultEnvelope)
-            INSTANCE_METADATA -> onInstanceMetadata(envelope as InstanceMetadataEnvelope)
-            else -> throw IllegalArgumentException("Envelope type ${envelope.type} is not supported")
+        try {
+            session.asyncRemote.sendObject(InvocationEnvelope(id, invocation))
+        } catch (ex: Exception) {
+            operations.remove(id)
+            throw IllegalStateException("Failed to send invocation $id.", ex)
         }
-    }
 
-    private suspend fun onInvocationError(envelope: InvocationErrorEnvelope) {
-        val operation = operations[envelope.id]
-        if (operation == null) logger.error("Unknown result invocation {}", envelope.id)
-        operation?.onInvocationError(envelope)
-    }
+        return invocationState.completion.whenComplete { _, _ -> operations.remove(id) }
 
-    private suspend fun onInvocationResult(envelope: InvocationResultEnvelope) {
-        val operation = operations[envelope.id]
-        if (operation == null) logger.error("Unknown result invocation {}", envelope.id)
-        operation?.onInvocationResult(envelope)
-    }
-
-    private fun onInstanceMetadata(envelope: InstanceMetadataEnvelope) {
-        instanceMetadata.set(envelope.payload)
-        instanceMetadataPublisher.publish(envelope.payload)
-    }
-
-    private fun getInvocationState(id:String) : RemoteInvocationState {
-        return operations[id] ?: throw IllegalStateException("Session is null.")
     }
 
     override fun getInstanceMetadata(): InstanceMetadata? =
@@ -148,5 +246,34 @@ class JakartaWebsocketRemoteInvoker : InstanceRemoteInvoker {
 
     override fun onClose(remoteInvokerBiConsumer: BiConsumer<Subscription, RemoteInvoker>): Subscription =
         closePublisher.subscribe(remoteInvokerBiConsumer)
+
+    override fun close() {
+        session.getAndSet(null)?.let { s ->
+            runCatching {
+                s.close(CloseReason(CloseReason.CloseCodes.GOING_AWAY, "Invoker closed."))
+            }
+        }
+    }
+
+}
+
+/**
+ * A [ClientEndpointConfig] which carries the codec dependencies
+ * ([BinaryPayloadWriterEncoder.PAYLOAD_WRITER], [BinaryPayloadReaderDecoder.PAYLOAD_READER]) in
+ * its user properties. The WebSocket container instantiates encoders/decoders itself via no-arg
+ * constructors, so constructor injection is impossible — the user-properties channel is the
+ * documented way to hand them their collaborators, and the codec pair reads them in
+ * {@code init(EndpointConfig)}.
+ */
+class ClusterClientEndpointConfig(
+    userProperties: Map<String, Any>
+) : ClientEndpointConfig by ClientEndpointConfig.Builder.create()
+    .encoders(listOf<Class<out Encoder>>(BinaryPayloadWriterEncoder::class.java))
+    .decoders(listOf<Class<out Decoder>>(BinaryPayloadReaderDecoder::class.java))
+    .build() {
+
+    private val properties: MutableMap<String, Any> = HashMap(userProperties)
+
+    override fun getUserProperties(): MutableMap<String, Any> = properties
 
 }

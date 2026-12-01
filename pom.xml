@@ -175,7 +175,7 @@
         <jakarta.activation.version>2.1.3</jakarta.activation.version>
         <opencsv.version>5.7.1</opencsv.version>
         <android.publisher.services.version>v3-rev46-1.25.0</android.publisher.services.version>
-        <kryo.version>2.21.1</kryo.version>
+        <kryo.version>5.6.2</kryo.version>
         <fst.version>3.0.1</fst.version>
         <m2e.apt.activation>jdt_apt</m2e.apt.activation>
         <mapstruct.version>1.6.2</mapstruct.version>
@@ -757,7 +757,7 @@
                 <version>${jakarta.xml.bind.api.version}</version>
             </dependency>
             <dependency>
-                <groupId>com.esotericsoftware.kryo</groupId>
+                <groupId>com.esotericsoftware</groupId>
                 <artifactId>kryo</artifactId>
                 <version>${kryo.version}</version>
             </dependency>

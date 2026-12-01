@@ -10,7 +10,7 @@ import java.util.UUID;
 public class KryoUUIDSerializer extends Serializer<UUID> {
 
     @Override
-    public UUID read(final Kryo kryo, final Input input, final Class<UUID> type) {
+    public UUID read(final Kryo kryo, final Input input, final Class<? extends UUID> type) {
         final var msb = input.readLong();
         final var lsb = input.readLong();
         return new UUID(msb, lsb);

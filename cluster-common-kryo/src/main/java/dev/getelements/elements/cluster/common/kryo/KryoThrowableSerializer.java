@@ -24,7 +24,7 @@ public class KryoThrowableSerializer extends Serializer<Throwable> {
     public Throwable read(
             final Kryo kryo,
             final Input input,
-            final Class<Throwable> type) {
+            final Class<? extends Throwable> type) {
         final Serializer<KryoThrowableContainer> serializer = kryo.getSerializer(KryoThrowableContainer.class);
         final var record = serializer.read(kryo, input, KryoThrowableContainer.class);
 

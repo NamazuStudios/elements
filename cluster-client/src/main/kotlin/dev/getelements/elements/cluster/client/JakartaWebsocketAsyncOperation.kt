@@ -1,29 +1,29 @@
 package dev.getelements.elements.cluster.client
 
-import dev.getelements.elements.cluster.common.dto.Envelope
-import dev.getelements.elements.cluster.common.dto.InvocationEnvelope
 import dev.getelements.elements.cluster.common.dto.InvocationErrorEnvelope
 import dev.getelements.elements.cluster.common.dto.InvocationResultEnvelope
 import dev.getelements.elements.cluster.common.dto.InvocationResultEnvelope.Mode
 import dev.getelements.elements.sdk.cluster.remote.AsyncOperation
 import dev.getelements.elements.sdk.cluster.remote.InvocationErrorConsumer
-import dev.getelements.elements.sdk.cluster.remote.dto.Invocation
+import dev.getelements.elements.sdk.cluster.remote.dto.InvocationError
 import dev.getelements.elements.sdk.cluster.remote.dto.InvocationResult
 import dev.getelements.elements.sdk.model.exception.InternalException
-import jakarta.websocket.Session
-import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
-import java.util.*
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
+import java.util.concurrent.atomic.AtomicReference
 import java.util.function.Consumer
 
+/**
+ * Per-call state for a fire-and-forget remote invocation: results arrive exclusively through the
+ * {@code @ResultHandler} parameters, errors through the {@code @ErrorHandler} parameter or
+ * transport failure. Completion signaling is future-based — see
+ * [JakartaWebsocketRemoteInvocation] for the rationale.
+ */
 class JakartaWebsocketAsyncOperation(
-    val id : String,
-    private val session : Session,
-    private val invocation: Invocation,
-    private val asyncInvocationResultConsumerList: List<Consumer<InvocationResult>>,
+    val id: String,
+    private val asyncInvocationResultConsumerList: List<Consumer<InvocationResult>?>,
     private val asyncInvocationErrorConsumer: InvocationErrorConsumer
 ) : AsyncOperation, RemoteInvocationState {
 
@@ -31,83 +31,68 @@ class JakartaWebsocketAsyncOperation(
         val logger: Logger = LoggerFactory.getLogger(JakartaWebsocketAsyncOperation::class.java)
     }
 
-    private val mutex: Mutex = Mutex()
+    private val asyncFutures: List<CompletableFuture<InvocationResultEnvelope>> =
+        List(asyncInvocationResultConsumerList.size) { CompletableFuture() }
 
-    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    /** Indices of real {@code @ResultHandler} slots — the only ones the server will deliver. */
+    private val expectedAsyncIndices: List<Int> =
+        asyncInvocationResultConsumerList.indices.filter { asyncInvocationResultConsumerList[it] != null }
 
-    private var error: Throwable? = null
+    private val failure: AtomicReference<Throwable?> = AtomicReference()
 
-    private var asyncError : InvocationErrorEnvelope? = null
+    /**
+     * Resolves when every registered {@code @ResultHandler} has fired, or fails on the first
+     * error, transport failure, or unexpected message. No handler slots resolve immediately.
+     */
+    val completion: CompletionStage<Void> =
+        CompletableFuture.allOf(*expectedAsyncIndices.map { asyncFutures[it] }.toTypedArray())
+            .thenAccept { failure.get()?.let { throw it } }
 
-    private var asyncCompleted: BitSet = BitSet(asyncInvocationResultConsumerList.size)
+    fun send(): CompletableFuture<Void> = completion.toCompletableFuture()
+
+    override fun onError(throwable: Throwable) {
+        fail(throwable)
+    }
+
+    override fun onInvocationError(error: InvocationErrorEnvelope) {
+        asyncInvocationErrorConsumer.accept(error.payload)
+        fail(error.payload.throwable ?: InternalException("Remote invocation failed."))
+    }
+
+    override fun onInvocationResult(result: InvocationResultEnvelope) {
+
+        failure.get()?.let { return }
+
+        when (result.mode) {
+
+            Mode.ASYNC -> {
+                val params = asyncInvocationResultConsumerList.size
+                val param = result.param
+
+                when {
+                    param < 0 || param >= params ->
+                        fail(InternalException("Parameter out of bounds: $param >= $params"))
+
+                    !asyncFutures[param].complete(result) ->
+                        fail(InternalException("Duplicate result in async response param:$param"))
+
+                    else -> asyncInvocationResultConsumerList[param]?.accept(result.payload)
+                }
+            }
+
+            else -> fail(InternalException("Received unexpected message type:${result.type}"))
+
+        }
+
+    }
+
+    private fun fail(throwable: Throwable) {
+        if (!failure.compareAndSet(null, throwable)) return
+        asyncFutures.forEach { it.completeExceptionally(throwable) }
+    }
 
     @Volatile
     private var canceled: Boolean = false
-
-    fun send() = scope.launch {
-
-        logger.trace("Connected. Sending invocation.")
-        session?.asyncRemote?.sendObject(InvocationEnvelope(id, invocation))
-
-        logger.trace("Waiting for all asynchronous responses to return.")
-        asyncCompleted.set(0, asyncInvocationResultConsumerList.size)
-
-        val params = asyncInvocationResultConsumerList.size
-
-        mutex.withLock {
-            while (error == null && asyncError == null && asyncCompleted.size() < params)
-                yield()
-        }
-
-        if (error != null) {
-            throw error!!
-        }
-
-    }
-
-    override suspend fun onError(throwable: Throwable) {
-        mutex.withLock {
-            this@JakartaWebsocketAsyncOperation.error = throwable
-        }
-    }
-
-    override suspend fun onInvocationError(error: InvocationErrorEnvelope) {
-        asyncInvocationErrorConsumer.accept(error.payload)
-    }
-
-    override suspend fun onInvocationResult(result: InvocationResultEnvelope) {
-
-        mutex.withLock {
-            when(result.mode) {
-                Mode.ASYNC -> {
-
-                    if (asyncCompleted.get(result.param)) {
-                        error = InternalException("Duplicate result in async response param:${result.param}")
-                        throw error as Throwable
-                    }
-
-                    val params = asyncInvocationResultConsumerList.size
-
-                    if (result.param >= params) {
-                        error = InternalException("Parameter out of bounds: ${result.param} >= $params")
-                        throw error as Throwable
-                    }
-
-                    asyncCompleted.set(result.param)
-
-                }
-                else -> fail(result)
-            }
-
-        }
-
-        asyncInvocationResultConsumerList[result.param].accept(result.payload)
-
-    }
-
-    private fun fail(envelope: Envelope<*>) {
-        error = InternalException("Received unexpected message type:${envelope.type}}")
-    }
 
     override fun cancel() {
         canceled = true

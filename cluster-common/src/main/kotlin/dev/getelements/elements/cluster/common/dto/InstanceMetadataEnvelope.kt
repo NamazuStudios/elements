@@ -8,7 +8,7 @@ import dev.getelements.elements.sdk.cluster.remote.dto.InstanceMetadata
  *
  * @property payload the instance metadata
  */
-class InstanceMetadataEnvelope(override val payload: InstanceMetadata) : Envelope<InstanceMetadata> {
+class InstanceMetadataEnvelope(override val payload: InstanceMetadata) : Envelope {
 
     override val type: Envelope.Type = Envelope.Type.INSTANCE_METADATA
 

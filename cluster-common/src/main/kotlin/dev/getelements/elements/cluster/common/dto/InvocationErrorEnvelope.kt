@@ -10,7 +10,7 @@ import dev.getelements.elements.sdk.cluster.remote.dto.InvocationError
  * @property id the unique identifier correlating this error with its originating [InvocationEnvelope]
  * @property payload the invocation error
  */
-data class InvocationErrorEnvelope(val id: String, override val payload: InvocationError) : Envelope<InvocationError> {
+data class InvocationErrorEnvelope(val id: String, override val payload: InvocationError) : Envelope {
 
     override val type: Envelope.Type = Envelope.Type.INVOCATION_ERROR
 

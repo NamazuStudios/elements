@@ -17,7 +17,7 @@ data class InvocationResultEnvelope(
     val mode: Mode,
     val param: Int,
     override val payload: InvocationResult
-) : Envelope<InvocationResult> {
+) : Envelope {
 
     override val type: Envelope.Type = Envelope.Type.INVOCATION_RESULT
 
