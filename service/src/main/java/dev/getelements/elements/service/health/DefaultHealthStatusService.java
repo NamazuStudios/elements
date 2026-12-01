@@ -118,11 +118,17 @@ public class DefaultHealthStatusService implements HealthStatusService {
      */
     private void checkClusterNodeStatus(final HealthChecklist healthChecklist) {
 
+        final var provider = getRemoteInvokerRegistryProvider();
+        if (provider == null) {
+            logger.debug("Cluster registry not bound; skipping cluster node status.");
+            return;
+        }
+
         final List<InstanceMetadata> snapshot;
         try {
-            snapshot = getRemoteInvokerRegistryProvider().get().getAllInstanceMetadata();
+            snapshot = provider.get().getAllInstanceMetadata();
         } catch (Exception ex) {
-            logger.debug("Cluster registry not bound; skipping cluster node status.", ex);
+            logger.debug("Cluster registry not resolvable; skipping cluster node status.", ex);
             return;
         }
 
@@ -145,7 +151,12 @@ public class DefaultHealthStatusService implements HealthStatusService {
         return remoteInvokerRegistryProvider;
     }
 
-    @Inject
+    /**
+     * Optional injection (Guice's {@code optional = true}): graphs without the cluster fabric
+     * (single-node deployments, test graphs) leave this null, and
+     * {@link #checkClusterNodeStatus(HealthChecklist)} degrades to a no-op.
+     */
+    @com.google.inject.Inject(optional = true)
     public void setRemoteInvokerRegistryProvider(
             final jakarta.inject.Provider<RemoteInvokerRegistry> remoteInvokerRegistryProvider) {
         this.remoteInvokerRegistryProvider = remoteInvokerRegistryProvider;

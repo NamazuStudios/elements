@@ -88,6 +88,12 @@ public abstract class AbstractIntegrationTestModule extends AbstractModule {
 
         install(new TestServicesModule());
 
+        // The health service's discovery check requires an InstanceDiscoveryService. Test graphs
+        // don't participate in cluster discovery — bind an empty static feed.
+        bind(dev.getelements.elements.sdk.cluster.remote.service.local.InstanceDiscoveryService.class)
+                .toInstance(new dev.getelements.elements.cluster.client.StaticInstanceDiscoveryService(
+                        java.util.List.of()));
+
     }
 
 }

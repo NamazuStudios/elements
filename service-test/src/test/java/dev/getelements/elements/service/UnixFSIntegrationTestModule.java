@@ -14,7 +14,29 @@ public class UnixFSIntegrationTestModule extends AbstractIntegrationTestModule {
     protected void configure() {
         super.configure();
         install(new JournalTransactionalResourceServicePersistenceModule());
-        install(new UnixFSTransactionalPersistenceContextModule());
+        install(new UnixFSTransactionalPersistenceContextModule()
+                .withStorageRoot(tempStorageRoot())
+                .withTransactionBufferSize(16)
+                .withChecksumAlgorithm(dev.getelements.elements.sdk.transact.unixfs.UnixFSChecksumAlgorithm.ADLER_32));
+    }
+
+
+
+    /**
+     * Creates (and registers shutdown deletion for) the UnixFS storage root.
+     */
+    private java.nio.file.Path tempStorageRoot() {
+        try {
+            final var path = java.nio.file.Files.createTempDirectory("unixfs-integration-test");
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                try (var paths = java.nio.file.Files.walk(path)) {
+                    paths.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+                } catch (java.io.IOException ignored) {}
+            }));
+            return path;
+        } catch (final java.io.IOException ex) {
+            throw new IllegalStateException("Failed to create UnixFS storage root.", ex);
+        }
     }
 
 }
