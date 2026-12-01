@@ -25,7 +25,7 @@ import static org.eclipse.jetty.ee10.websocket.jakarta.server.config.JakartaWebS
 /**
  * Serves the cluster fabric's WebSocket endpoint at {@code /cluster} (endpoint path
  * {@code /cluster/v1}) with the handshake authentication filter in front of it. The handler is
- * only added to the live handler sequence in {@link ClusterMode#WORKER} — external nodes carry the
+ * only added to the live handler sequence in {@link ClusterMode#worker} — external nodes carry the
  * binding but never attach it, so the socket is not served.
  *
  * <p>Ordering matters: the authentication filter is registered on the exact endpoint path so it
