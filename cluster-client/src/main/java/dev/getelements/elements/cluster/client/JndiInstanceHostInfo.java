@@ -25,7 +25,11 @@ public class JndiInstanceHostInfo implements InstanceHostInfo, Comparable<JndiIn
 
     private final String connectAddress;
 
-    public JndiInstanceHostInfo(final String protocol, final String record) {
+    public JndiInstanceHostInfo(final String scheme, final String record) {
+        this(scheme, record, DEFAULT_ENDPOINT_PATH);
+    }
+
+    public JndiInstanceHostInfo(final String scheme, final String record, final String endpointPath) {
 
         final var attrs = record.split("\\s+");
         if (attrs.length != 4) throw new IllegalArgumentException("Invalid SRV Record:" + record);
@@ -35,12 +39,22 @@ public class JndiInstanceHostInfo implements InstanceHostInfo, Comparable<JndiIn
         port = Integer.parseInt(attrs[2]);
         target = attrs[3];
 
-        connectAddress = format("%s://%s:%s",
-            protocol.replaceFirst("_", ""),
-            target.endsWith(".") ? target.substring(0, target.length() - 1) : target,
-            port);
+        final var host = target.endsWith(".") ? target.substring(0, target.length() - 1) : target;
+        final var normalizedPath = endpointPath.startsWith("/") ? endpointPath : "/" + endpointPath;
+
+        connectAddress = format("%s://%s:%s%s",
+            scheme,
+            host,
+            port,
+            normalizedPath);
 
     }
+
+    /**
+     * The fabric's endpoint path appended to every discovered address (resolved 2026-11-30:
+     * {@code /cluster/v1}).
+     */
+    public static final String DEFAULT_ENDPOINT_PATH = dev.getelements.elements.cluster.common.Constants.ENDPOINT_PATH;
 
     @Override
     public String toString() {

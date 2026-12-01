@@ -1,0 +1,157 @@
+package dev.getelements.elements.jetty;
+
+import com.google.inject.AbstractModule;
+import com.google.inject.Provides;
+import com.google.inject.Singleton;
+import dev.getelements.elements.cluster.server.Constants;
+import dev.getelements.elements.jetty.security.ClusterHandshakeAuthenticationFilter;
+import dev.getelements.elements.servlet.HttpContextRoot;
+import dev.getelements.elements.deployment.jetty.loader.HttpPathRegistry;
+import jakarta.inject.Inject;
+import jakarta.websocket.server.ServerContainer;
+import jakarta.websocket.server.ServerEndpointConfig;
+import org.eclipse.jetty.ee10.servlet.FilterHolder;
+import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
+import org.eclipse.jetty.server.Handler;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.EnumSet;
+
+import static jakarta.servlet.DispatcherType.REQUEST;
+import static org.eclipse.jetty.ee10.servlet.ServletContextHandler.NO_SESSIONS;
+import static org.eclipse.jetty.ee10.websocket.jakarta.server.config.JakartaWebSocketServletContainerInitializer.configure;
+
+/**
+ * Serves the cluster fabric's WebSocket endpoint at {@code /cluster} (endpoint path
+ * {@code /cluster/v1}) with the handshake authentication filter in front of it. The handler is
+ * only added to the live handler sequence in {@link ClusterMode#WORKER} — external nodes carry the
+ * binding but never attach it, so the socket is not served.
+ *
+ * <p>Ordering matters: the authentication filter is registered on the exact endpoint path so it
+ * runs <em>before</em> Jetty's WebSocket upgrade filter, rejecting unauthenticated handshakes with
+ * HTTP 401 before the socket is ever accepted.</p>
+ */
+public class ClusterServeModule extends AbstractModule {
+
+    private static final Logger logger = LoggerFactory.getLogger(ClusterServeModule.class);
+
+    /**
+     * The servlet context path hosting the cluster endpoint. The endpoint itself sits at
+     * {@code /cluster/v1}.
+     */
+    public static final String CLUSTER_CONTEXT_PATH = "/cluster";
+
+    /**
+     * The binding name under which the cluster handler is exposed, consumed by
+     * {@code ElementsServletContextModule}'s handler sequence when the mode is worker.
+     */
+    public static final String CLUSTER_HANDLER =
+            "dev.getelements.elements.jetty.handler.cluster";
+
+    @Override
+    protected void configure() {
+        bind(ClusterHandshakeAuthenticationFilter.class).asEagerSingleton();
+        bind(Handler.class)
+                .annotatedWith(new NamedImpl(CLUSTER_HANDLER))
+                .toProvider(ClusterHandlerProvider.class)
+                .asEagerSingleton();
+    }
+
+    /**
+     * Provides the worker node's {@link Handler} for the cluster surface. The handler is NOT
+     * started here — Jetty starts it when (and only when) it is attached to the live handler
+     * sequence, which happens in worker mode only.
+     */
+    static class ClusterHandlerProvider implements com.google.inject.Provider<Handler> {
+
+        private ServerEndpointConfig clusterEndpointConfig;
+
+        private ClusterHandshakeAuthenticationFilter authenticationFilter;
+
+        private HttpPathRegistry httpPathRegistry;
+
+        @Inject
+        public void setClusterEndpointConfig(final ServerEndpointConfig clusterEndpointConfig) {
+            this.clusterEndpointConfig = clusterEndpointConfig;
+        }
+
+        @Inject
+        public void setAuthenticationFilter(final ClusterHandshakeAuthenticationFilter authenticationFilter) {
+            this.authenticationFilter = authenticationFilter;
+        }
+
+        @Inject
+        public void setHttpPathRegistry(final HttpPathRegistry httpPathRegistry) {
+            this.httpPathRegistry = httpPathRegistry;
+        }
+
+        @Override
+        public Handler get() {
+
+            final var contextPath = CLUSTER_CONTEXT_PATH;
+
+            if (!getHttpPathRegistry().register(contextPath)) {
+                throw new IllegalStateException("Path already registered: " + contextPath);
+            }
+
+            final var handler = new ServletContextHandler(NO_SESSIONS);
+            handler.setContextPath(contextPath);
+
+            // Exact-path filter mapping so auth runs before Jetty's WebSocket upgrade filter.
+            final var filterHolder = new FilterHolder(getAuthenticationFilter());
+            handler.addFilter(filterHolder, Constants.ENDPOINT_PATH, EnumSet.of(REQUEST));
+
+            org.eclipse.jetty.ee10.websocket.jakarta.server.config.JakartaWebSocketServletContainerInitializer
+                    .configure(handler, (servletContext, wsContainer) -> {
+                try {
+                    ((ServerContainer) wsContainer).addEndpoint(getClusterEndpointConfig());
+                } catch (Exception ex) {
+                    throw new RuntimeException("Failed to register cluster endpoint.", ex);
+                }
+            });
+
+            logger.info("Cluster endpoint registered at {}{}", contextPath, Constants.ENDPOINT_PATH);
+
+            return handler;
+
+        }
+
+        public ServerEndpointConfig getClusterEndpointConfig() {
+            return clusterEndpointConfig;
+        }
+
+        public ClusterHandshakeAuthenticationFilter getAuthenticationFilter() {
+            return authenticationFilter;
+        }
+
+        public HttpPathRegistry getHttpPathRegistry() {
+            return httpPathRegistry;
+        }
+
+    }
+
+    /**
+     * Minimal {@link jakarta.inject.Named} implementation standing in for Guice's
+     * {@code Names.named} output, whose binding instances are not statically accessible here.
+     */
+    private record NamedImpl(String value) implements jakarta.inject.Named {
+
+        @Override
+        public Class<? extends java.lang.annotation.Annotation> annotationType() {
+            return jakarta.inject.Named.class;
+        }
+
+        @Override
+        public boolean equals(final Object o) {
+            return o instanceof jakarta.inject.Named named && value().equals(named.value());
+        }
+
+        @Override
+        public int hashCode() {
+            return (127 * "value".hashCode()) ^ value().hashCode();
+        }
+
+    }
+
+}

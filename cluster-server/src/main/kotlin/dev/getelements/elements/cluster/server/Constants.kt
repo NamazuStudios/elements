@@ -3,10 +3,11 @@ package dev.getelements.elements.cluster.server
 object Constants {
 
     /**
-     * The wire-visible path served by [JakartaWebsocketInvocationEndpoint]. Resolved 2026-11-30
-     * per the design review: `/cluster/v1`, not the WIP's `/remote`.
+     * The wire-visible path served by [JakartaWebsocketInvocationEndpoint] — defined in
+     * [dev.getelements.elements.cluster.common.Constants.ENDPOINT_PATH] (shared with the client's
+     * discovery address construction).
      */
-    const val ENDPOINT_PATH = "/cluster/v1"
+    const val ENDPOINT_PATH = dev.getelements.elements.cluster.common.Constants.ENDPOINT_PATH
 
     /**
      * Per-frame size cap (bytes) applied to each session, matching the plan's 10 MiB limit.

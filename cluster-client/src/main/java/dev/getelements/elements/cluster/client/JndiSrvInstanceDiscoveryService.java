@@ -84,6 +84,27 @@ public class JndiSrvInstanceDiscoveryService implements InstanceDiscoveryService
         return context;
     }
 
+    /**
+     * Starts the SRV polling loop. The discovery feed publishes as records appear and disappear.
+     */
+    public void start() {
+        if (context == null) {
+            context = new SrvDiscoveryContext();
+        }
+        context.start();
+    }
+
+    /**
+     * Stops the SRV polling loop.
+     */
+    public void stop() {
+        final var ctx = context;
+        if (ctx != null) {
+            ctx.stop();
+            context = null;
+        }
+    }
+
     public String getSrvQuery() {
         return srvQuery;
     }
@@ -180,7 +201,7 @@ public class JndiSrvInstanceDiscoveryService implements InstanceDiscoveryService
 
                     try {
                         final var attributes = dirContext.getAttributes(getSrvQuery(), new String[]{"SRV"});
-                        s = JndiInstanceHostInfo.parse("tcp", attributes.get("srv")).stream();
+                        s = JndiInstanceHostInfo.parse("ws", attributes.get("srv")).stream();
                     }  catch (NameNotFoundException ex) {
                         logger.info("No hosts found for record {}", getSrvQuery());
                     } catch (Exception ex) {

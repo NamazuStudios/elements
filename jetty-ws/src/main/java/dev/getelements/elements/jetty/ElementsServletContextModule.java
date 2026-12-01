@@ -64,6 +64,11 @@ public class ElementsServletContextModule extends AbstractModule {
                 named(StaticContentLoader.HANDLER_SEQUENCE)
         ));
 
+        final var clusterHandlerProvider = getProvider(
+                Key.get(Handler.class, named(ClusterServeModule.CLUSTER_HANDLER)));
+
+        final var clusterModeProvider = getProvider(ClusterMode.class);
+
         bind(Handler.class)
                 .toProvider(() -> {
                     final var httpContextRoot = httpContextRootProvider.get();
@@ -71,12 +76,15 @@ public class ElementsServletContextModule extends AbstractModule {
                     for (final var rawPath : SYSTEM_API_PATHS) {
                         registry.register(httpContextRoot.normalize(rawPath));
                     }
-                    return new Handler.Sequence(
-                        jakartaRsContextHandlerProvider.get(),
-                        jakartaWebsocketContextHandlerProvider.get(),
-                        staticContentContextHandlerProvider.get(),
-                        guiceHandlerProvider.get()
-                    );
+                    final var handlers = new java.util.ArrayList<Handler>();
+                handlers.add(jakartaRsContextHandlerProvider.get());
+                handlers.add(jakartaWebsocketContextHandlerProvider.get());
+                if (clusterModeProvider.get() == ClusterMode.worker) {
+                    handlers.add(clusterHandlerProvider.get());
+                }
+                handlers.add(staticContentContextHandlerProvider.get());
+                handlers.add(guiceHandlerProvider.get());
+                return new Handler.Sequence(handlers);
                 })
                 .asEagerSingleton();
 
