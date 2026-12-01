@@ -33,8 +33,7 @@ public class TestUtils {
     }
 
     /**
-     * Creates a test case with the {@link JournalTransactionalResourceServicePersistenceEnvironment} backed by the
-     * {@link UnixFSJournalTransactionalPersistenceDriver}
+     * Creates a test case from the embedded REST API integration test module's injector.
      *
      * @param testClass the type to construct
      * @param <T> the type to return
