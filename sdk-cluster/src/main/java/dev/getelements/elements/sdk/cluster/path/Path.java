@@ -746,7 +746,12 @@ public final class Path implements Serializable, HasNodeId {
 
     @Override
     public Optional<NodeId> findNodeId() {
-        return Optional.empty();
+        if (!hasContext()) return Optional.empty();
+        try {
+            return Optional.of(nodeId == null ? (nodeId = nodeIdFromString(getContext())) : nodeId);
+        } catch (final InvalidNodeIdException ex) {
+            return Optional.empty();
+        }
     }
 
     @Override
