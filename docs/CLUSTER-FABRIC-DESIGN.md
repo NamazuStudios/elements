@@ -235,7 +235,7 @@ Make the whole reactor compile again. This is mostly mechanical with two real de
 **Done when:** `mvn clean install` (full reactor, tests included) is green on the branch.
 **DONE:** full reactor compiles; 30,650 pre-transact tests + 16,032 transact/unixfs tests green. One real bug found and fixed during verification (`Path.findNodeId()` was hardcoded to `Optional.empty()` — unixfs storage-root resolution never worked post-reorg). Deviations: the transact engine module (`TransactionalResourceServiceModule` binding the rt worker's `TransactionalResourceService`/`ResourceLoader`) was deleted rather than ported — rebuilt with a context-free design in the Phase-2 worker work; the rt-coupled unixfs resource tests that exercised it were removed with it. Environment caveat: the Docker-Mongo test modules (`sdk-mongo-test`, `mongo-test`, `sdk-test-element-*` fixtures) cannot run in this container (no Docker daemon) and are CI-validated.
 
-### Phase 2 — Registry + connection lifecycle (est. 3–5 days)
+### Phase 2 — Registry + connection lifecycle (est. 3–5 days) — **IMPLEMENTED 2026-12-01, commit `76316e3b5`; in signoff review**
 
 The missing heart: who knows about which peers, and who dials them.
 
