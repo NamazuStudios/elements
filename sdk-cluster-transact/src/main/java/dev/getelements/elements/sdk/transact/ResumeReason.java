@@ -1,13 +1,13 @@
 package dev.getelements.elements.sdk.transact;
 
 /**
- * Provides a reason as to why a task was resumed, typically by the {@link SchedulerContext}, but
+ * Provides a reason as to why a task was resumed, typically by the the scheduler, but
  * not always.
  */
 public enum ResumeReason {
 
     /**
-     * The coroutine was resumed by the {@link SchedulerContext}
+     * The coroutine was resumed by the the scheduler
      */
     SCHEDULER,
 
