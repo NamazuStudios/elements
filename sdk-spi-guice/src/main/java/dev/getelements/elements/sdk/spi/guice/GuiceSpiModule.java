@@ -370,6 +370,11 @@ public class GuiceSpiModule extends PrivateModule {
                             ? element.getServiceLocator().getInstance(aClass, export.name())
                             : element.getServiceLocator().getInstance(aClass);
 
+                    // Record the bound key so a later duplicate resolution of the same exporting parent
+                    // is skipped (#249): findDependencies streams every registry entry matching the
+                    // dependency (e.g. stale unpacked deployment copies accumulating across redeploys),
+                    // and re-binding the same key fails the injector build with BindingAlreadySet under
+                    // requireExplicitBindings(). The first parent resolution wins.
                     ownKeys.add(key);
                     bind(key).toProvider(provider);
                     expose(key);
