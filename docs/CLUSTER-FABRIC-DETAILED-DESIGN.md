@@ -140,7 +140,8 @@ Encoder/decoder are the `BinaryPayloadWriterEncoder` / `BinaryPayloadReaderDecod
 
 ### Kryo payload conventions
 
-- `KryoInstance` is `registrationRequired=false` with default serializers for `UUID` and `Throwable` (`KryoThrowableSerializer` preserves exception type + message + stack frames via `KryoStackTraceElementContainer`).
+- **Kryo 5.6.2** (upgraded from 2.21.1 in Phase 0 — Kryo 2 predates Java records and could not deserialize the record-based address DTOs). Kryo 5 handles records natively via their canonical constructors; the group moved to `com.esotericsoftware:kryo`.
+- `KryoInstance` is `registrationRequired=false` with `StdInstantiatorStrategy` (objenesis) — the wire DTOs are Kotlin data classes with no no-arg constructors — plus default serializers for `UUID` and `Throwable` (`KryoThrowableSerializer` preserves exception type + message + stack frames via `KryoStackTraceElementContainer`).
 - Class resolution happens **in the receiving element's classloader** on dispatch (`Class.forName(type, false, elementClassLoader)`). Consequence: a payload type must be visible to the *target element's* classloader, not just the caller's. Types living in the SDK (`Invocation`, DTOs, SDK exceptions) are always safe; element-internal types are only safe if both elements can see them.
 - Payload size cap: **10 MiB per frame** (plan default; enforced at the endpoint in Phase 4 with a configurable limit).
 
@@ -274,7 +275,7 @@ Per-call state (post-Phase-0 design; the WIP's version has defects 1–3/7 from 
 
 Design points locked in by the confirmed connection model (Q3):
 
-- **One session per peer, multiplexed by `id`** — the invoker is long-lived; per-call state is isolated in the state object so concurrent invocations never share mutable fields.
+- **One session per peer, multiplexed by `id`** — the invoker is long-lived; per-call state is isolated in the state object so concurrent invocations never share mutable fields. **Landed in Phase 0 as a programmatic `Endpoint`** (not annotated callbacks): `client-api` only exposes Endpoint-based `connectToServer`, it removes all annotation-signature fragility, and `connect()` injects the codec dependencies through the endpoint config's user properties.
 - **Coroutines, not threads, for waiting**: `CompletableDeferred` per expectation; the caller's `CompletionStage`/`Future` completes when the deferreds resolve. No busy-wait, no held locks across suspension.
 - **Timeouts**: per-call timeout is a Phase 2 requirement (plan §2); the natural implementation is `withTimeout` around the deferred awaits, cancelling the state and removing it from the map.
 - **Cancellation**: `AsyncOperation.cancel()` is client-side best-effort in v1 (at-most-once semantics, per the plan); server-side interrupt is explicitly out of scope until a need is proven.
@@ -347,7 +348,6 @@ New check design — `checkClusterNodeStatus(HealthChecklist)` in `DefaultHealth
 5. The per-peer connection state from the registry's peer state machine (READY / DIALING / BACKOFF / PRUNED) rides along in the report line, giving operators connection-health visibility the old check lacked.
 
 Sequencing: gated on Phase 2 (the registry is the data source; no implementation exists before it). The health check itself is a thin consumer of the snapshot — estimated 1 day once Phase 2 lands, and it doubles as the first real consumer validating the registry's read path.
-
 
 ## Wiring & dual-mode launch
 
