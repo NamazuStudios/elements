@@ -14,6 +14,7 @@ import org.testng.annotations.Test;
 import java.util.List;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -50,6 +51,14 @@ public class ProductBundleMigrationSteamTest {
 
         when(transaction.getDao(ProductBundleDao.class)).thenReturn(productBundleDao);
 
+        // A mocked Transaction's performAndCloseV swallows the lambda by default; execute it against
+        // this mock so the migration's per-bundle createProductBundle calls actually run.
+        org.mockito.Mockito.doAnswer(invocation -> {
+            final var op = invocation.getArgument(0, java.util.function.Consumer.class);
+            op.accept(transaction);
+            return null;
+        }).when(transaction).performAndCloseV(any());
+
         final var transactionProvider = mock(jakarta.inject.Provider.class);
         when(transactionProvider.get()).thenReturn(transaction);
 
@@ -57,7 +66,6 @@ public class ProductBundleMigrationSteamTest {
         migration.setApplicationDao(applicationDao);
         migration.setApplicationConfigurationDao(applicationConfigurationDao);
         migration.setTransactionProvider(transactionProvider);
-
     }
 
     @Test
