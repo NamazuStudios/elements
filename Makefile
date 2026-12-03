@@ -38,11 +38,12 @@ deploy_central:
 
 # Publishes to the project's own Maven repository (S3 + CloudFront) by
 # deploying to a local staging directory the CI workflow then syncs. Signs
-# with the sign-artifacts profile -- 3.7's settings.xml activeProfile wires
-# gpg.keyname/gpg.passphrase from the GPG_KEY_ID/GPG_PASSPHRASE env (same
-# shape as release/3.8's deploy_maven_s3, which uses its gpg-sign profile).
+# via the gpg-sign profile (verbatim from main/release/3.8): passphrase
+# straight from the GPG_PASSPHRASE env with loopback pinentry, no
+# settings.xml profile activation -- same shape as release/3.8's
+# deploy_maven_s3.
 deploy_maven_s3:
-	mvn --no-transfer-progress -B -q -Psign-artifacts deploy -DaltDeploymentRepository=staging::default::file:./staging
+	mvn --no-transfer-progress -B -q -Pgpg-sign deploy -DaltDeploymentRepository=staging::default::file:./staging
 
 docker:
 	make -C docker-config internal
