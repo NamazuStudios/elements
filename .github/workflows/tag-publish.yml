@@ -165,7 +165,14 @@ jobs:
       - name: Build and push Docker images
         run: make docker
 
+      # Best-effort on the 3.7 line: 3.7's rest-api build does not generate
+      # META-INF/openapi.json (that codegen landed in 3.8), and
+      # publish-docs dies at that copy -- which is why 3.7.29-rc-1's publish
+      # failed after Maven+Docker had already published. Marking the step
+      # continue-on-error keeps docs publishing opportunistic without ever
+      # blocking a 3.7 release again.
       - name: Publish Javadoc + OpenAPI spec to apidocs.namazustudios.com
+        continue-on-error: true
         uses: ./.github/actions/publish-docs
         with:
           version: ${{ needs.guard.outputs.version }}
