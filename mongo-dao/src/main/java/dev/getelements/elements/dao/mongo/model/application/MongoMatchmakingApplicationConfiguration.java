@@ -15,6 +15,9 @@ public class MongoMatchmakingApplicationConfiguration extends MongoApplicationCo
     private MongoElementServiceReference matchmaker;
 
     @Property
+    private MongoElementServiceReference hostOrchestration;
+
+    @Property
     private int maxProfiles;
 
     @Property
@@ -43,6 +46,14 @@ public class MongoMatchmakingApplicationConfiguration extends MongoApplicationCo
 
     public void setMatchmaker(MongoElementServiceReference matchmaker) {
         this.matchmaker = matchmaker;
+    }
+
+    public MongoElementServiceReference getHostOrchestration() {
+        return hostOrchestration;
+    }
+
+    public void setHostOrchestration(MongoElementServiceReference hostOrchestration) {
+        this.hostOrchestration = hostOrchestration;
     }
 
     public int getMaxProfiles() {
