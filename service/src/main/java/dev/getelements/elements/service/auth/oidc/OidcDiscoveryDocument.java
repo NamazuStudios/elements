@@ -21,6 +21,13 @@ public class OidcDiscoveryDocument {
     @JsonProperty("token_endpoint")
     private String tokenEndpoint;
 
+    /**
+     * The provider's userinfo endpoint, when the discovery document advertises one. Absent (null) on providers
+     * that do not expose one — the login flow's userinfo fetch is conditional on this being present.
+     */
+    @JsonProperty("userinfo_endpoint")
+    private String userinfoEndpoint;
+
     @JsonProperty("jwks_uri")
     private String jwksUri;
 
@@ -46,6 +53,14 @@ public class OidcDiscoveryDocument {
 
     public void setTokenEndpoint(String tokenEndpoint) {
         this.tokenEndpoint = tokenEndpoint;
+    }
+
+    public String getUserinfoEndpoint() {
+        return userinfoEndpoint;
+    }
+
+    public void setUserinfoEndpoint(String userinfoEndpoint) {
+        this.userinfoEndpoint = userinfoEndpoint;
     }
 
     public String getJwksUri() {
