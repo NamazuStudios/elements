@@ -38,6 +38,7 @@ import jakarta.ws.rs.client.Client;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.client.Invocation;
 import jakarta.ws.rs.client.WebTarget;
+import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.mockito.ArgumentCaptor;
 import org.testng.annotations.BeforeMethod;
@@ -67,11 +68,13 @@ public class OidcLoginAttemptOperationsTest {
     private static final String PROVIDER = "twitch";
     private static final String AUTHORIZATION_ENDPOINT = "https://id.twitch.tv/oauth2/authorize";
     private static final String TOKEN_ENDPOINT = "https://id.twitch.tv/oauth2/token";
+    private static final String USERINFO_ENDPOINT = "https://id.twitch.tv/oauth2/userinfo";
     private static final String CLIENT_ID = "test-client-id";
     private static final String CLIENT_SECRET = "test-client-secret";
     private static final String REDIRECT_URI = "https://api.example.com/oidc/twitch/callback";
     private static final String ISSUER = "https://id.twitch.tv/oauth2";
     private static final String KID = "test-kid";
+    private static final String PICTURE_URL = "https://static-cdn.jtvnw.net/jtv_user_pictures/test-profile.png";
 
     private OidcProviderConfigurationDao oidcProviderConfigurationDao;
     private OidcLoginAttemptDao oidcLoginAttemptDao;
@@ -170,6 +173,31 @@ public class OidcLoginAttemptOperationsTest {
         doc.setAuthorizationEndpoint(AUTHORIZATION_ENDPOINT);
         doc.setTokenEndpoint(TOKEN_ENDPOINT);
         return doc;
+    }
+
+    private OidcDiscoveryDocument discoveryDocumentWithUserinfo() {
+        final var doc = discoveryDocument();
+        doc.setUserinfoEndpoint(USERINFO_ENDPOINT);
+        return doc;
+    }
+
+    /**
+     * Stubs the full userinfo GET for the issue #263 flow: the discovery document must advertise the
+     * userinfo endpoint (see {@link #discoveryDocumentWithUserinfo()}), and the token exchange must have
+     * returned an access token (see the {@code stubTokenExchange(idToken, accessToken)} overload).
+     */
+    @SuppressWarnings("unchecked")
+    private void stubUserinfo(final int status, final Map<String, Object> claims) {
+        final var target = mock(WebTarget.class);
+        final var builder = mock(Invocation.Builder.class);
+        final var response = mock(Response.class);
+
+        when(client.target(USERINFO_ENDPOINT)).thenReturn(target);
+        when(target.request(MediaType.APPLICATION_JSON)).thenReturn(builder);
+        when(builder.header(eq("Authorization"), anyString())).thenReturn(builder);
+        when(builder.get()).thenReturn(response);
+        when(response.getStatus()).thenReturn(status);
+        doAnswer(invocation -> claims).when(response).readEntity(Map.class);
     }
 
     private OidcAuthScheme scheme() {
@@ -832,6 +860,10 @@ public class OidcLoginAttemptOperationsTest {
     }
 
     private void stubTokenExchange(final String idToken) {
+        stubTokenExchange(idToken, null);
+    }
+
+    private void stubTokenExchange(final String idToken, final String accessToken) {
 
         final var target = mock(WebTarget.class);
         final var requestBuilder = mock(Invocation.Builder.class);
@@ -845,8 +877,165 @@ public class OidcLoginAttemptOperationsTest {
         doAnswer(invocation -> {
             final var tokenResponse = new dev.getelements.elements.service.auth.oidc.OidcTokenResponse();
             tokenResponse.setIdToken(idToken);
+            tokenResponse.setAccessToken(accessToken);
             return tokenResponse;
         }).when(response).readEntity(dev.getelements.elements.service.auth.oidc.OidcTokenResponse.class);
+
+    }
+
+    // ── handleCallback() userinfo (issue #263) ────────────────────────────────
+
+    @Test
+    public void testHandleCallbackFetchesUserinfoAndMergesClaimsIntoLinkingSnapshot() {
+
+        final var state = "linking-state";
+        final var nonce = "linking-nonce";
+        final var attempt = pendingAttempt(state, nonce);
+        attempt.setLinkedUserId("current-user-id");
+
+        when(oidcLoginAttemptDao.findPendingByState(PROVIDER, state)).thenReturn(Optional.of(attempt));
+        when(oidcLoginAttemptDao.markLinkReady(eq(state), anyString())).thenReturn(Optional.of(attempt));
+        when(oidcProviderConfigurationOperations.resolveDiscovery(any())).thenReturn(discoveryDocumentWithUserinfo());
+
+        // The id_token carries preferred_username; the provider serves picture ONLY through userinfo.
+        final var idToken = JWT.create()
+                .withIssuer(ISSUER)
+                .withSubject("twitch-sub")
+                .withAudience(CLIENT_ID)
+                .withClaim("nonce", nonce)
+                .withClaim("preferred_username", "from-the-id-token")
+                .withKeyId(KID)
+                .withExpiresAt(new Date(currentTimeMillis() + 60_000))
+                .sign(algorithm);
+
+        stubTokenExchange(idToken, "test-access-token");
+
+        // The userinfo response repeats the id_token's preferred_username with a DIFFERENT value, and adds
+        // the picture — the merge must add the picture but must NOT clobber the verified token's claim.
+        stubUserinfo(200, Map.of(
+                "sub", "twitch-sub",
+                "preferred_username", "from-userinfo",
+                "picture", PICTURE_URL));
+
+        final var result = operations.handleCallback(PROVIDER, "auth-code", state, null);
+
+        assertTrue(result.isSuccess());
+
+        final var claims = deserializeLinkClaims();
+        final var profileClaims = claims.getProfileClaims();
+        assertEquals(profileClaims.get("picture"), PICTURE_URL);
+        assertEquals(profileClaims.get("preferred_username"), "from-the-id-token");
+
+    }
+
+    @Test
+    public void testHandleCallbackDiscardsUserinfoClaimsWhenSubDoesNotMatchIdToken() {
+
+        final var state = "linking-state";
+        final var nonce = "linking-nonce";
+        final var attempt = pendingAttempt(state, nonce);
+        attempt.setLinkedUserId("current-user-id");
+
+        when(oidcLoginAttemptDao.findPendingByState(PROVIDER, state)).thenReturn(Optional.of(attempt));
+        when(oidcLoginAttemptDao.markLinkReady(eq(state), anyString())).thenReturn(Optional.of(attempt));
+        when(oidcProviderConfigurationOperations.resolveDiscovery(any())).thenReturn(discoveryDocumentWithUserinfo());
+
+        final var idToken = JWT.create()
+                .withIssuer(ISSUER)
+                .withSubject("twitch-sub")
+                .withAudience(CLIENT_ID)
+                .withClaim("nonce", nonce)
+                .withKeyId(KID)
+                .withExpiresAt(new Date(currentTimeMillis() + 60_000))
+                .sign(algorithm);
+
+        stubTokenExchange(idToken, "test-access-token");
+
+        // A mismatched sub means the userinfo describes a different subject: per OIDC Core §5.3.2 its
+        // values MUST NOT be used — the picture is discarded even though it was served fine.
+        stubUserinfo(200, Map.of(
+                "sub", "some-other-sub",
+                "picture", PICTURE_URL));
+
+        final var result = operations.handleCallback(PROVIDER, "auth-code", state, null);
+
+        assertTrue(result.isSuccess());
+        assertNull(deserializeLinkClaims().getProfileClaims().get("picture"));
+
+    }
+
+    @Test
+    public void testHandleCallbackUserinfoFailureStillCompletesTheLogin() {
+
+        final var state = "linking-state";
+        final var nonce = "linking-nonce";
+        final var attempt = pendingAttempt(state, nonce);
+        attempt.setLinkedUserId("current-user-id");
+
+        when(oidcLoginAttemptDao.findPendingByState(PROVIDER, state)).thenReturn(Optional.of(attempt));
+        when(oidcLoginAttemptDao.markLinkReady(eq(state), anyString())).thenReturn(Optional.of(attempt));
+        when(oidcProviderConfigurationOperations.resolveDiscovery(any())).thenReturn(discoveryDocumentWithUserinfo());
+
+        final var idToken = JWT.create()
+                .withIssuer(ISSUER)
+                .withSubject("twitch-sub")
+                .withAudience(CLIENT_ID)
+                .withClaim("nonce", nonce)
+                .withKeyId(KID)
+                .withExpiresAt(new Date(currentTimeMillis() + 60_000))
+                .sign(algorithm);
+
+        stubTokenExchange(idToken, "test-access-token");
+        stubUserinfo(500, Map.of());
+
+        final var result = operations.handleCallback(PROVIDER, "auth-code", state, null);
+
+        // The id_token already validated the login — a userinfo failure must never fail it.
+        assertTrue(result.isSuccess());
+        verify(oidcLoginAttemptDao).markLinkReady(eq(state), anyString());
+        verify(oidcLoginAttemptDao, never()).markFailed(any(), any());
+        assertNull(deserializeLinkClaims().getProfileClaims().get("picture"));
+
+    }
+
+    @Test
+    public void testHandleCallbackPassesUserinfoClaimsToTheAnonymousPathUserMapper() {
+
+        final var state = "matching-state";
+        final var nonce = "matching-nonce";
+        final var attempt = pendingAttempt(state, nonce);
+
+        when(oidcLoginAttemptDao.findPendingByState(PROVIDER, state)).thenReturn(Optional.of(attempt));
+        when(oidcLoginAttemptDao.markComplete(eq(state), anyString())).thenReturn(Optional.of(attempt));
+        when(oidcProviderConfigurationOperations.resolveDiscovery(any())).thenReturn(discoveryDocumentWithUserinfo());
+
+        final var idToken = JWT.create()
+                .withIssuer(ISSUER)
+                .withSubject("twitch-sub")
+                .withAudience(CLIENT_ID)
+                .withClaim("nonce", nonce)
+                .withKeyId(KID)
+                .withExpiresAt(new Date(currentTimeMillis() + 60_000))
+                .sign(algorithm);
+
+        stubTokenExchange(idToken, "test-access-token");
+        stubUserinfo(200, Map.of(
+                "sub", "twitch-sub",
+                "picture", PICTURE_URL));
+
+        final var user = new User();
+        user.setId("user-1");
+        when(anonOidcAuthService.apply(any(), any(), anyMap())).thenReturn(user);
+
+        final var result = operations.handleCallback(PROVIDER, "auth-code", state, null);
+
+        assertTrue(result.isSuccess());
+
+        // The merged claims reached the 3-arg mapper (which merges them into the user's snapshot), and the
+        // id_token-only 2-arg form was NOT used for this login.
+        verify(anonOidcAuthService).apply(any(), any(), argThat(extra ->
+                PICTURE_URL.equals(extra.get("picture"))));
+        verify(anonOidcAuthService, never()).apply(any(), any());
 
     }
 
