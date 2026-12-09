@@ -601,7 +601,7 @@ public class OidcAuthServiceOperations {
      * token/session metadata such as {@code aud}/{@code iss}/{@code exp}/{@code iat}/{@code nonce} (not profile
      * data, and mostly change on every login).
      */
-    private static final List<String> PROFILE_CLAIM_NAMES = List.of(
+    static final List<String> PROFILE_CLAIM_NAMES = List.of(
             "name", "given_name", "family_name", "middle_name", "nickname", "preferred_username",
             "profile", "picture", "website", "gender", "birthdate", "zoneinfo", "locale", "updated_at"
     );
@@ -641,6 +641,35 @@ public class OidcAuthServiceOperations {
         }
 
         return claims;
+
+    }
+
+    /**
+     * Merges userinfo-claims into an id_token-claims snapshot: the id_token is the signed, verified artifact, so
+     * its claims always win; userinfo (fetched with the short-lived access token, per OIDC Core §5.3) only fills
+     * names the token does not carry. Used by the authorization-code callback to capture userinfo-only claims —
+     * e.g. Twitch serves {@code picture} exclusively through userinfo (issue #263).
+     *
+     * @param idTokenClaims the profile claims extracted from the verified id_token
+     * @param userinfoClaims the profile claims fetched from the provider's userinfo endpoint, or empty
+     * @return a new map: id_token claims, with userinfo filling the gaps
+     */
+    public static Map<String, String> mergeProfileClaims(final Map<String, String> idTokenClaims,
+                                                          final Map<String, String> userinfoClaims) {
+
+        if (userinfoClaims == null || userinfoClaims.isEmpty()) {
+            return idTokenClaims;
+        }
+
+        final var merged = new HashMap<String, String>(idTokenClaims);
+        for (final var entry : userinfoClaims.entrySet()) {
+            final var name = entry.getKey();
+            if (!merged.containsKey(name) && entry.getValue() != null && !entry.getValue().isEmpty()) {
+                merged.put(name, entry.getValue());
+            }
+        }
+
+        return merged;
 
     }
 
