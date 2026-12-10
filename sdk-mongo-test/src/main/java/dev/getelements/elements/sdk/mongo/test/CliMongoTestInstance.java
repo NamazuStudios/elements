@@ -195,14 +195,14 @@ public abstract class CliMongoTestInstance implements MongoTestInstance {
      * A single-node replica set accepts the connection and returns from {@code rs.initiate()} well before it
      * finishes electing itself PRIMARY. Writing (e.g. Guice eager singletons in test bootstrap) before that
      * election completes fails with {@code MongoNotPrimaryException}, so poll {@code hello} until the server
-     * reports itself writable.
+     * reports itself writable. Uses the {@link #newReadinessClient(int)} hook so TLS-backed instances are
+     * polled over TLS — a plaintext poll against a {@code --tlsMode requireTLS} mongod can never succeed,
+     * which previously burned the full timeout on every SSL-instance start before continuing anyway.
      */
     private void waitForPrimary(final int port) throws InterruptedException {
 
-        final var connectionString = format("mongodb://127.0.0.1:%d/?connectTimeoutMS=1000&serverSelectionTimeoutMS=1000", port);
-
         for (int i = 0; i < CONNECT_POLLING_CYCLES; ++i) {
-            try (final var client = MongoClients.create(connectionString)) {
+            try (final var client = newReadinessClient(port)) {
 
                 final var hello = client.getDatabase("admin")
                         .runCommand(new BsonDocument("hello", new BsonInt32(1)));
