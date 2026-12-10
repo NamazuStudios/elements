@@ -58,14 +58,12 @@ public class ClusterClientGuiceModule extends PrivateModule {
     @Override
     protected void configure() {
 
-        bind(String.class).annotatedWith(named(Constants.SRV_QUERY))
-                .toProvider(providerFor(Constants.SRV_QUERY, "_elements._tcp.internal"));
-        bind(String.class).annotatedWith(named(Constants.SRV_SERVERS))
-                .toProvider(providerFor(Constants.SRV_SERVERS, ""));
-        bind(String.class).annotatedWith(named(DISCOVERY_TYPE))
-                .toProvider(providerFor("discovery.type", "jndi"));
-        bind(String.class).annotatedWith(named(DISCOVERY_STATIC_HOSTS))
-                .toProvider(providerFor("discovery.static.hosts", ""));
+        // NOTE: the cluster configuration keys are deliberately NOT bound here. ConfigurationModule
+        // generically binds every property as a @Named String, and Guice 7 treats a private module
+        // re-binding a key the parent environment already binds as a fatal BindingAlreadySet error
+        // at injector-creation time (verified empirically). This module therefore reads the values
+        // straight from its configuration supplier, with the same fallbacks, in
+        // {@link #provideDiscoveryService()}.
 
         bind(PayloadReader.class).to(KryoPayloadReader.class).asEagerSingleton();
         bind(PayloadWriter.class).to(KryoPayloadWriter.class).asEagerSingleton();
@@ -77,19 +75,18 @@ public class ClusterClientGuiceModule extends PrivateModule {
 
     }
 
-    private com.google.inject.Provider<String> providerFor(final String suffix, final String fallback) {
-        return () -> {
-            final var properties = configurationSupplier.get();
-            return properties.getProperty(Constants.CONFIG_PREFIX + suffix, fallback);
-        };
+    private String configurationValue(final String key, final String fallback) {
+        final var properties = configurationSupplier.get();
+        return properties.getProperty(key, fallback);
     }
 
     @Provides
-    InstanceDiscoveryService provideDiscoveryService(
-            @Named(DISCOVERY_TYPE) final String discoveryType,
-            @Named(DISCOVERY_STATIC_HOSTS) final String staticHosts,
-            @Named(Constants.SRV_QUERY) final String srvQuery,
-            @Named(Constants.SRV_SERVERS) final String srvServers) {
+    InstanceDiscoveryService provideDiscoveryService() {
+
+        final var discoveryType = configurationValue(DISCOVERY_TYPE, "jndi");
+        final var staticHosts = configurationValue(DISCOVERY_STATIC_HOSTS, "");
+        final var srvQuery = configurationValue(Constants.SRV_QUERY, "_elements._tcp.internal");
+        final var srvServers = configurationValue(Constants.SRV_SERVERS, "");
 
         final var normalized = discoveryType == null ? "jndi" : discoveryType.trim().toLowerCase();
 
@@ -119,6 +116,17 @@ public class ClusterClientGuiceModule extends PrivateModule {
             final PayloadWriter payloadWriter,
             final PayloadReader payloadReader) {
 
+        // The JNDI feed cannot accept subscriptions before it is started — its context does not
+        // exist until start() — and the registry subscribes in its constructor, so the feed must
+        // be started FIRST. The static feed accepts subscriptions at any time; starting it before
+        // the registry exists is safe because the registry announces the hosts the feed already
+        // knows via rediscover() below.
+        if (instanceDiscoveryService instanceof StaticInstanceDiscoveryService staticDiscovery) {
+            staticDiscovery.start();
+        } else if (instanceDiscoveryService instanceof JndiSrvInstanceDiscoveryService jndiDiscovery) {
+            jndiDiscovery.start();
+        }
+
         final var registry = new StandardRemoteInvokerRegistry(
                 instanceDiscoveryService,
                 hostInfo -> {
@@ -127,13 +135,8 @@ public class ClusterClientGuiceModule extends PrivateModule {
                     return invoker;
                 });
 
-        // Start the feed only after the registry has subscribed, then announce the hosts the
-        // feed already knows.
-        if (instanceDiscoveryService instanceof StaticInstanceDiscoveryService staticDiscovery) {
-            staticDiscovery.start();
+        if (instanceDiscoveryService instanceof StaticInstanceDiscoveryService) {
             registry.rediscover();
-        } else if (instanceDiscoveryService instanceof JndiSrvInstanceDiscoveryService jndiDiscovery) {
-            jndiDiscovery.start();
         }
 
         return registry;

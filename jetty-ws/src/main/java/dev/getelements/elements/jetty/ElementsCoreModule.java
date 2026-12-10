@@ -84,16 +84,18 @@ public class ElementsCoreModule extends AbstractModule {
         install(new JerseyHttpClientModule());
         install(new FileSystemCdnGitLoaderModule());
 
-        // Cluster fabric (issue #10, Phase 3): every node is a cluster client — discovery,
-        // the remote-invoker registry, and the codec pair. Worker nodes additionally bind
-        // the invocation dispatcher, metadata service, and endpoint config.
+        // Cluster fabric (issue #10, Phase 3): every node is a cluster client — an instance id
+        // (routing identity), discovery, the remote-invoker registry, and the codec pair. Worker
+        // nodes additionally bind the invocation dispatcher, metadata service, and endpoint config.
         final var configurationProvider = (com.google.inject.Provider<Properties>) configurationSupplier::get;
+
+        bind(InstanceId.class).toInstance(InstanceId.randomInstanceId());
 
         install(new ClusterClientGuiceModule(configurationProvider));
         bind(ClusterMode.class).toInstance(clusterMode);
 
         if (clusterMode == ClusterMode.worker) {
-            install(new ClusterServerGuiceModule(InstanceId::randomInstanceId));
+            install(new ClusterServerGuiceModule());
             install(new ClusterServeModule());
             bindClusterAuthentication();
         }

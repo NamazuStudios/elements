@@ -21,27 +21,21 @@ import jakarta.websocket.server.ServerEndpointConfig;
  * {@link ServerEndpointConfig} that {@code deployment-jetty}'s cluster serve module registers at
  * bootstrap.
  *
- * <p>The {@link InstanceId} binding names this node in the cluster; the default assigns a fresh
- * random id per process, matching the historical {@code RandomInstanceIdModule} behavior.</p>
+ * <p>The {@link InstanceId} binding is owned by {@code ElementsCoreModule} in both modes (every
+ * node is a cluster client and must carry a routing identity); this module consumes that binding
+ * for the metadata service and endpoint config rather than re-binding it — Guice 7 treats a
+ * private module re-binding a parent-bound key as a fatal error.</p>
  */
 public class ClusterServerGuiceModule extends PrivateModule {
 
     public static final String CLUSTER_INSTANCE_ID = "dev.getelements.elements.cluster.instance.id";
 
-    private final com.google.inject.Provider<InstanceId> instanceIdProvider;
-
-    public ClusterServerGuiceModule(final com.google.inject.Provider<InstanceId> instanceIdProvider) {
-        this.instanceIdProvider = instanceIdProvider;
-    }
-
     @Override
     protected void configure() {
 
         bind(RemoteInvocationDispatcher.class).to(StandardRemoteInvocationDispatcher.class).asEagerSingleton();
-        bind(InstanceId.class).toInstance(instanceIdProvider.get());
 
         expose(RemoteInvocationDispatcher.class);
-        expose(InstanceId.class);
         expose(ServerEndpointConfig.class);
         expose(StandardClusterInstanceMetadataService.class);
 
