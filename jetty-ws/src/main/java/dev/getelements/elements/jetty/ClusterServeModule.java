@@ -4,36 +4,35 @@ import com.google.inject.AbstractModule;
 import com.google.inject.Provides;
 import com.google.inject.Singleton;
 import dev.getelements.elements.cluster.server.Constants;
-import dev.getelements.elements.jetty.security.ClusterHandshakeAuthenticationFilter;
+import dev.getelements.elements.jetty.security.ClusterHandshakeAuthenticator;
+import dev.getelements.elements.jetty.security.ClusterHandshakeAuthenticationHandler;
 import dev.getelements.elements.servlet.HttpContextRoot;
 import dev.getelements.elements.deployment.jetty.loader.HttpPathRegistry;
 import jakarta.inject.Inject;
 import jakarta.websocket.server.ServerContainer;
 import jakarta.websocket.server.ServerEndpointConfig;
-import org.eclipse.jetty.ee10.servlet.FilterHolder;
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler;
 import org.eclipse.jetty.server.Handler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.EnumSet;
-
-import static jakarta.servlet.DispatcherType.REQUEST;
 import static org.eclipse.jetty.ee10.servlet.ServletContextHandler.NO_SESSIONS;
-import static org.eclipse.jetty.ee10.websocket.jakarta.server.config.JakartaWebSocketServletContainerInitializer.configure;
 
 /**
  * Serves the cluster fabric's WebSocket endpoint at {@code /cluster} (endpoint path
- * {@code /cluster/v1}) with the handshake authentication filter in front of it. The module is
+ * {@code /cluster/v1}) behind the mandatory handshake-authentication gate. The module is
  * installed in {@link ClusterMode#worker} mode only: external nodes neither bind nor reference
  * the cluster handler, so the key never appears in an external-mode graph and the socket is
  * not served. (An unconditional {@code getProvider()} lookup of the handler key from a
  * both-modes module fails injector creation in external mode — see
  * {@code ElementsServletContextModule}.)
  *
- * <p>Ordering matters: the authentication filter is registered on the exact endpoint path so it
- * runs <em>before</em> Jetty's WebSocket upgrade filter, rejecting unauthenticated handshakes with
- * HTTP 401 before the socket is ever accepted.</p>
+ * <p>Ordering matters, and in Jetty 12 it can only be satisfied at the handler level:
+ * {@code WebSocketUpgradeFilter.ensureFilter()} prepends itself to the front of the filter
+ * chain, so a servlet-level authentication filter on the endpoint path is always bypassed by
+ * the upgrade. The {@link ClusterHandshakeAuthenticationHandler} wrapper therefore sits in front
+ * of the cluster {@code ServletContextHandler}, rejecting uncredentialed handshakes with HTTP
+ * 401 before the socket is ever accepted.</p>
  */
 public class ClusterServeModule extends AbstractModule {
 
@@ -54,7 +53,7 @@ public class ClusterServeModule extends AbstractModule {
 
     @Override
     protected void configure() {
-        bind(ClusterHandshakeAuthenticationFilter.class).asEagerSingleton();
+        bind(ClusterHandshakeAuthenticator.class).asEagerSingleton();
         bind(Handler.class)
                 .annotatedWith(new NamedImpl(CLUSTER_HANDLER))
                 .toProvider(ClusterHandlerProvider.class)
@@ -70,7 +69,7 @@ public class ClusterServeModule extends AbstractModule {
 
         private ServerEndpointConfig clusterEndpointConfig;
 
-        private ClusterHandshakeAuthenticationFilter authenticationFilter;
+        private ClusterHandshakeAuthenticator authenticator;
 
         private HttpPathRegistry httpPathRegistry;
 
@@ -80,8 +79,8 @@ public class ClusterServeModule extends AbstractModule {
         }
 
         @Inject
-        public void setAuthenticationFilter(final ClusterHandshakeAuthenticationFilter authenticationFilter) {
-            this.authenticationFilter = authenticationFilter;
+        public void setAuthenticator(final ClusterHandshakeAuthenticator authenticator) {
+            this.authenticator = authenticator;
         }
 
         @Inject
@@ -101,10 +100,6 @@ public class ClusterServeModule extends AbstractModule {
             final var handler = new ServletContextHandler(NO_SESSIONS);
             handler.setContextPath(contextPath);
 
-            // Exact-path filter mapping so auth runs before Jetty's WebSocket upgrade filter.
-            final var filterHolder = new FilterHolder(getAuthenticationFilter());
-            handler.addFilter(filterHolder, Constants.ENDPOINT_PATH, EnumSet.of(REQUEST));
-
             org.eclipse.jetty.ee10.websocket.jakarta.server.config.JakartaWebSocketServletContainerInitializer
                     .configure(handler, (servletContext, wsContainer) -> {
                 try {
@@ -114,9 +109,16 @@ public class ClusterServeModule extends AbstractModule {
                 }
             });
 
-            logger.info("Cluster endpoint registered at {}{}", contextPath, Constants.ENDPOINT_PATH);
+            // Jetty 12 prepends its WebSocketUpgradeFilter ahead of every servlet filter, so the
+            // authentication gate must live at the handler level: the wrapper runs before all
+            // servlet machinery and rejects uncredentialed upgrades with HTTP 401.
+            final var authenticationGate = new ClusterHandshakeAuthenticationHandler(getAuthenticator());
+            authenticationGate.setHandler(handler);
 
-            return handler;
+            logger.info("Cluster endpoint registered at {}{} behind the handshake authentication gate",
+                    contextPath, Constants.ENDPOINT_PATH);
+
+            return authenticationGate;
 
         }
 
@@ -124,8 +126,8 @@ public class ClusterServeModule extends AbstractModule {
             return clusterEndpointConfig;
         }
 
-        public ClusterHandshakeAuthenticationFilter getAuthenticationFilter() {
-            return authenticationFilter;
+        public ClusterHandshakeAuthenticator getAuthenticator() {
+            return authenticator;
         }
 
         public HttpPathRegistry getHttpPathRegistry() {

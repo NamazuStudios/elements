@@ -85,18 +85,27 @@ class JakartaWebsocketRemoteInvoker : Endpoint(), InstanceRemoteInvoker {
      * completes. The supplied {@code PayloadReader}/{@code PayloadWriter} ride the endpoint
      * config's user properties, where the codec pair finds them in {@code init(EndpointConfig)}.
      *
+     * <p>The {@code handshakeHeaders} ride the upgrade request itself — the credential channel for
+     * the worker's handshake authentication: a minted session as the
+     * {@code Elements-SessionSecret} header and/or an OIDC machine token as
+     * {@code Authorization: Bearer}. A worker enforcing the handshake filter rejects an
+     * uncredentialed upgrade with HTTP 401 before the socket is accepted.</p>
+     *
      * @param address the ws[s]://host[:port][/path] address of the remote instance
      * @param payloadWriter serializes outgoing envelopes
      * @param payloadReader deserializes incoming envelopes
      * @param timeout maximum time to wait for the handshake
      * @param unit the timeout unit
+     * @param handshakeHeaders headers added to the HTTP upgrade request
      */
+    @JvmOverloads
     fun connect(
         address: String,
         payloadWriter: PayloadWriter,
         payloadReader: PayloadReader,
         timeout: Long,
-        unit: TimeUnit
+        unit: TimeUnit,
+        handshakeHeaders: Map<String, String> = emptyMap()
     ) {
 
         val connected = CompletableFuture<Session>()
@@ -106,7 +115,8 @@ class JakartaWebsocketRemoteInvoker : Endpoint(), InstanceRemoteInvoker {
                 BinaryPayloadWriterEncoder.PAYLOAD_WRITER to payloadWriter,
                 BinaryPayloadReaderDecoder.PAYLOAD_READER to payloadReader,
                 CONNECTED_FUTURE to connected
-            )
+            ),
+            handshakeHeaders
         )
 
         try {
@@ -273,10 +283,15 @@ class JakartaWebsocketRemoteInvoker : Endpoint(), InstanceRemoteInvoker {
  * constructors, so constructor injection is impossible — the user-properties channel is the
  * documented way to hand them their collaborators, and the codec pair reads them in
  * {@code init(EndpointConfig)}.
+ *
+ * <p>The [handshakeHeaders] ride the HTTP upgrade request via [HandshakeHeaderConfigurator] —
+ * the credential channel for the worker's mandatory handshake authentication.</p>
  */
 class ClusterClientEndpointConfig(
-    userProperties: Map<String, Any>
+    userProperties: Map<String, Any>,
+    handshakeHeaders: Map<String, String> = emptyMap()
 ) : ClientEndpointConfig by ClientEndpointConfig.Builder.create()
+    .configurator(HandshakeHeaderConfigurator(handshakeHeaders))
     .encoders(listOf<Class<out Encoder>>(BinaryPayloadWriterEncoder::class.java))
     .decoders(listOf<Class<out Decoder>>(BinaryPayloadReaderDecoder::class.java))
     .build() {
@@ -284,5 +299,24 @@ class ClusterClientEndpointConfig(
     private val properties: MutableMap<String, Any> = HashMap(userProperties)
 
     override fun getUserProperties(): MutableMap<String, Any> = properties
+
+}
+
+/**
+ * Adds the configured headers to the WebSocket upgrade request. The Jakarta client container
+ * invokes [beforeRequest] with the mutable header map right before issuing the HTTP upgrade,
+ * which is what puts the handshake credential (session secret and/or bearer machine token) in
+ * front of the worker's authentication filter — the filter runs before the upgrade and rejects
+ * uncredentialed requests with HTTP 401.
+ */
+class HandshakeHeaderConfigurator(
+    private val headers: Map<String, String>
+) : ClientEndpointConfig.Configurator() {
+
+    override fun beforeRequest(headers: MutableMap<String, MutableList<String>>) {
+        for ((name, value) in this.headers) {
+            headers[name] = mutableListOf(value)
+        }
+    }
 
 }

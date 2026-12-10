@@ -14,11 +14,14 @@ import dev.getelements.elements.cluster.common.kryo.KryoPayloadReader;
 import dev.getelements.elements.cluster.common.kryo.KryoPayloadWriter;
 import dev.getelements.elements.sdk.cluster.remote.RemoteInvokerRegistry;
 import dev.getelements.elements.sdk.cluster.remote.service.local.InstanceDiscoveryService;
+import dev.getelements.elements.sdk.model.Headers;
 import dev.getelements.elements.sdk.util.io.PayloadReader;
 import dev.getelements.elements.sdk.util.io.PayloadWriter;
 
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 
@@ -39,6 +42,8 @@ import static java.lang.String.format;
  *     <tr><td>{@code discovery.static.hosts}</td><td>comma-separated ws[s]:// addresses</td><td>empty</td></tr>
  *     <tr><td>{@code srv.query}</td><td>DNS SRV query template</td><td>{@code _elements._tcp.internal}</td></tr>
  *     <tr><td>{@code srv.servers}</td><td>comma-separated DNS servers to consult</td><td>empty (system resolver)</td></tr>
+ *     <tr><td>{@code auth.session.secret}</td><td>minted session sent as {@code Elements-SessionSecret} on every peer dial</td><td>empty</td></tr>
+ *     <tr><td>{@code auth.machine.token}</td><td>OIDC machine token sent as {@code Authorization: Bearer} on every peer dial</td><td>empty</td></tr>
  * </table>
  */
 public class ClusterClientGuiceModule extends PrivateModule {
@@ -127,11 +132,14 @@ public class ClusterClientGuiceModule extends PrivateModule {
             jndiDiscovery.start();
         }
 
+        final var handshakeHeaders = handshakeHeaders();
+
         final var registry = new StandardRemoteInvokerRegistry(
                 instanceDiscoveryService,
                 hostInfo -> {
                     final var invoker = new JakartaWebsocketRemoteInvoker();
-                    invoker.connect(hostInfo.address(), payloadWriter, payloadReader, 10, TimeUnit.SECONDS);
+                    invoker.connect(hostInfo.address(), payloadWriter, payloadReader, 10, TimeUnit.SECONDS,
+                            handshakeHeaders);
                     return invoker;
                 });
 
@@ -140,6 +148,31 @@ public class ClusterClientGuiceModule extends PrivateModule {
         }
 
         return registry;
+
+    }
+
+    /**
+     * Builds the handshake credential headers from configuration, per the Auth & security design:
+     * a minted session (the control-plane / system path, sent as the {@code Elements-SessionSecret}
+     * header) and/or an OIDC machine token (the automation path, sent as
+     * {@code Authorization: Bearer}). Workers enforce one of these on every upgrade; a node with
+     * neither configured can only dial unauthenticated workers.
+     */
+    private Map<String, String> handshakeHeaders() {
+
+        final var headers = new LinkedHashMap<String, String>();
+
+        final var sessionSecret = configurationValue(Constants.AUTH_SESSION_SECRET, "");
+        if (sessionSecret != null && !sessionSecret.isBlank()) {
+            headers.put(Headers.SESSION_SECRET, sessionSecret);
+        }
+
+        final var machineToken = configurationValue(Constants.AUTH_MACHINE_TOKEN, "");
+        if (machineToken != null && !machineToken.isBlank()) {
+            headers.put(Constants.AUTHORIZATION_HEADER, "Bearer " + machineToken);
+        }
+
+        return headers;
 
     }
 

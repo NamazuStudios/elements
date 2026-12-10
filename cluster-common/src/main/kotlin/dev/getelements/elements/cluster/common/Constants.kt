@@ -42,4 +42,24 @@ object Constants {
      */
     const val SRV_SERVERS = "dev.getelements.elements.cluster.srv.servers"
 
+    /**
+     * The HTTP `Authorization` header on the cluster WebSocket upgrade request, carrying
+     * `Bearer <machine token>` for the machine-token credential path.
+     */
+    const val AUTHORIZATION_HEADER = "Authorization"
+
+    /**
+     * Cluster handshake credential: when set, sent as the `Elements-SessionSecret` header on every
+     * peer dial — the minted-session path of the handshake authentication (control-plane / system
+     * callers, per the Auth & security design).
+     */
+    const val AUTH_SESSION_SECRET = "dev.getelements.elements.cluster.auth.session.secret"
+
+    /**
+     * Cluster handshake credential: when set, sent as `Authorization: Bearer <token>` on every peer
+     * dial — the OIDC machine-token path of the handshake authentication (cloud / agent-issued
+     * callers). The worker validates it through `MachineTokenService` with revocation honored.
+     */
+    const val AUTH_MACHINE_TOKEN = "dev.getelements.elements.cluster.auth.machine.token"
+
 }

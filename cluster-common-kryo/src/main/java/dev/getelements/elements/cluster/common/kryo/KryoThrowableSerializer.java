@@ -31,7 +31,6 @@ public class KryoThrowableSerializer extends Serializer<Throwable> {
         try {
             return record.toThrowable(kryo.getClassLoader());
         } catch (ClassNotFoundException |
-                 NoSuchMethodException |
                  InvocationTargetException |
                  InstantiationException |
                  IllegalAccessException e) {

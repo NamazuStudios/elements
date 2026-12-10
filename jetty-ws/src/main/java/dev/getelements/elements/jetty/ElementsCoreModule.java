@@ -15,7 +15,7 @@ import dev.getelements.elements.service.guice.ServicesElementModule;
 import dev.getelements.elements.common.jersey.guice.JerseyHttpClientModule;
 import dev.getelements.elements.cluster.client.guice.ClusterClientGuiceModule;
 import dev.getelements.elements.cluster.server.guice.ClusterServerGuiceModule;
-import dev.getelements.elements.jetty.security.ClusterHandshakeAuthenticationFilter;
+import dev.getelements.elements.jetty.security.ClusterHandshakeAuthenticator;
 import dev.getelements.elements.sdk.ElementRegistry;
 import dev.getelements.elements.sdk.cluster.id.InstanceId;
 import dev.getelements.elements.sdk.guice.RootElementRegistryModule;
@@ -108,9 +108,9 @@ public class ElementsCoreModule extends AbstractModule {
      */
     private void bindClusterAuthentication() {
         final var audience = configurationSupplier.get().getProperty(
-                ClusterHandshakeAuthenticationFilter.MACHINE_TOKEN_AUDIENCE, "elements-cluster");
+                ClusterHandshakeAuthenticator.MACHINE_TOKEN_AUDIENCE, "elements-cluster");
         bind(String.class)
-                .annotatedWith(Names.named(ClusterHandshakeAuthenticationFilter.MACHINE_TOKEN_AUDIENCE))
+                .annotatedWith(Names.named(ClusterHandshakeAuthenticator.MACHINE_TOKEN_AUDIENCE))
                 .toInstance(audience);
     }
 

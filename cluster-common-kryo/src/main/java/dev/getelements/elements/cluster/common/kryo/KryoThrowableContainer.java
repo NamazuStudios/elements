@@ -64,7 +64,6 @@ public final class KryoThrowableContainer implements Serializable {
 
     public Throwable toThrowable(final ClassLoader classLoader) throws
             ClassNotFoundException,
-            NoSuchMethodException,
             InvocationTargetException,
             InstantiationException,
             IllegalAccessException {
@@ -88,11 +87,55 @@ public final class KryoThrowableContainer implements Serializable {
                 .map(KryoStackTraceElementContainer::toStackTraceElement)
                 .toArray(StackTraceElement[]::new);
 
-        final var constructor = cls.getConstructor(String.class, Throwable.class);
-        final var throwable = (Throwable) constructor.newInstance(getMessage(), cause);
+        final var throwable = instantiateThrowable(cls, cause);
         throwable.setStackTrace(stackTrace);
 
         return throwable;
+
+    }
+
+    /**
+     * Instantiates the remote throwable, degrading gracefully across constructor shapes. Not every
+     * {@link Throwable} class declares the preferred {@code (String, Throwable)} constructor —
+     * {@code IllegalAccessException} is a prominent example — and a strict lookup turned any such
+     * server-side error into a client-side decode failure that killed the whole session instead of
+     * delivering the error. The fallback chain is {@code (String, Throwable)}, then
+     * {@code (String)}, then the no-arg constructor, and finally a {@link RuntimeException}
+     * carrying the remote class name, message, and cause — the error always arrives, even when the
+     * exact exception type cannot be reconstructed.
+     */
+    private Throwable instantiateThrowable(final Class<?> cls, final Throwable cause) throws
+            InvocationTargetException,
+            IllegalAccessException {
+
+        final var message = getMessage();
+
+        for (final var parameters : new Class<?>[][] {
+                {String.class, Throwable.class},
+                {String.class}
+        }) {
+            try {
+                final var constructor = cls.getConstructor(parameters);
+                return (Throwable) constructor.newInstance(message, cause);
+            } catch (final NoSuchMethodException ignored) {
+                // Try the next constructor shape.
+            } catch (final InstantiationException ignored) {
+                // Abstract class — try the next shape or fall through to the wrapper.
+            }
+        }
+
+        try {
+            final var constructor = cls.getConstructor();
+            return (Throwable) constructor.newInstance();
+        } catch (final ReflectiveOperationException ignored) {
+            // No usable constructor at all — fall through to the wrapper.
+        }
+
+        final var fallbackMessage = message == null
+                ? format("Remote %s", cls.getName())
+                : format("Remote %s: %s", cls.getName(), message);
+
+        return new RuntimeException(fallbackMessage, cause);
 
     }
 
