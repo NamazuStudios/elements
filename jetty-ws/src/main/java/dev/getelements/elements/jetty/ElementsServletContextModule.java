@@ -36,6 +36,20 @@ public class ElementsServletContextModule extends AbstractModule {
             "/doc/swagger"
     );
 
+    private final ClusterMode clusterMode;
+
+    /**
+     * Defaults to {@link ClusterMode#external}, matching the {@code --mode} default on
+     * {@code ElementsMain}.
+     */
+    public ElementsServletContextModule() {
+        this(ClusterMode.external);
+    }
+
+    public ElementsServletContextModule(final ClusterMode clusterMode) {
+        this.clusterMode = clusterMode;
+    }
+
     @Override
     protected void configure() {
 
@@ -64,10 +78,14 @@ public class ElementsServletContextModule extends AbstractModule {
                 named(StaticContentLoader.HANDLER_SEQUENCE)
         ));
 
-        final var clusterHandlerProvider = getProvider(
-                Key.get(Handler.class, named(ClusterServeModule.CLUSTER_HANDLER)));
-
-        final var clusterModeProvider = getProvider(ClusterMode.class);
+        // The cluster handler is bound by ClusterServeModule, which ElementsCoreModule installs
+        // in worker mode only. Guice resolves getProvider() lookups at injector-creation time and
+        // fails with a missing-binding error when the key is never bound -- so the lookup itself
+        // must be mode-gated, or every external-mode graph (the default launch mode, the local
+        // element builder, and the integration-test fixtures) cannot create its injector.
+        final var clusterHandlerProvider = clusterMode == ClusterMode.worker
+                ? getProvider(Key.get(Handler.class, named(ClusterServeModule.CLUSTER_HANDLER)))
+                : null;
 
         bind(Handler.class)
                 .toProvider(() -> {
@@ -79,7 +97,7 @@ public class ElementsServletContextModule extends AbstractModule {
                     final var handlers = new java.util.ArrayList<Handler>();
                 handlers.add(jakartaRsContextHandlerProvider.get());
                 handlers.add(jakartaWebsocketContextHandlerProvider.get());
-                if (clusterModeProvider.get() == ClusterMode.worker) {
+                if (clusterMode == ClusterMode.worker) {
                     handlers.add(clusterHandlerProvider.get());
                 }
                 handlers.add(staticContentContextHandlerProvider.get());

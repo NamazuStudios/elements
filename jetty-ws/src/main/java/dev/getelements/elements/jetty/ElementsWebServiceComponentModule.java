@@ -17,11 +17,19 @@ public class ElementsWebServiceComponentModule extends PrivateModule {
 
     private final List<ElementsWebServiceComponent> elementsWebServiceComponents;
 
+    private final ClusterMode clusterMode;
+
     public ElementsWebServiceComponentModule() {
-        this.elementsWebServiceComponents = List.of(ElementsWebServiceComponent.values());
+        this(ClusterMode.external, List.of(ElementsWebServiceComponent.values()));
     }
 
     public ElementsWebServiceComponentModule(final Collection<ElementsWebServiceComponent> elementsWebServiceComponents) {
+        this(ClusterMode.external, elementsWebServiceComponents);
+    }
+
+    public ElementsWebServiceComponentModule(final ClusterMode clusterMode,
+                                             final Collection<ElementsWebServiceComponent> elementsWebServiceComponents) {
+        this.clusterMode = clusterMode;
         this.elementsWebServiceComponents = elementsWebServiceComponents
             .stream()
             .sorted()
@@ -34,7 +42,7 @@ public class ElementsWebServiceComponentModule extends PrivateModule {
         expose(Handler.class);
 
         // Installs all the components for the core system.
-        install(new ElementsServletContextModule());
+        install(new ElementsServletContextModule(clusterMode));
         install(new ElementsServletModule(elementsWebServiceComponents));
 
         // Exposes all the handlers for the core system.

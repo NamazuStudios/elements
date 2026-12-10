@@ -62,7 +62,7 @@ public class ElementsMain {
                 new JettyServerModule(),
                 new ElementsCoreModule(mode),
                 new JettySdkElementModule(),
-                new ElementsWebServiceComponentModule(services)
+                new ElementsWebServiceComponentModule(mode, services)
         );
 
         final var elements = injector.getInstance(ElementsWebServices.class);
