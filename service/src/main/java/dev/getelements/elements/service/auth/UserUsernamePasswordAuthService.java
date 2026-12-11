@@ -3,7 +3,7 @@ package dev.getelements.elements.service.auth;
 import dev.getelements.elements.sdk.model.session.Session;
 import dev.getelements.elements.sdk.model.session.SessionCreation;
 import dev.getelements.elements.sdk.model.session.UsernamePasswordSessionRequest;
-import dev.getelements.elements.rt.exception.BadRequestException;
+import dev.getelements.elements.sdk.model.exception.InvalidDataException;
 
 import dev.getelements.elements.sdk.service.auth.UsernamePasswordAuthService;
 import jakarta.inject.Inject;
@@ -26,7 +26,7 @@ public class UserUsernamePasswordAuthService implements UsernamePasswordAuthServ
 
     @Override
     public SessionCreation createSession(UsernamePasswordSessionRequest usernamePasswordSessionRequest) {
-        throw new BadRequestException("Session already active.");
+        throw new InvalidDataException("Session already active.");
     }
 
 }

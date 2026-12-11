@@ -25,6 +25,13 @@ public class ElementsMain {
             .defaultsTo(ElementsWebServiceComponent.values())
             .ofType(ElementsWebServiceComponent.class);
 
+    private static final OptionSpec<ClusterMode> modeOptionSpec = optionParser
+            .accepts("mode", "Cluster launch mode: external (default) is today's behavior plus a cluster "
+                    + "client; worker additionally serves the /cluster/v1 endpoint.")
+            .withRequiredArg()
+            .ofType(ClusterMode.class)
+            .defaultsTo(ClusterMode.external);
+
     public static void main(final String[] args) throws Exception {
         try {
 
@@ -48,13 +55,14 @@ public class ElementsMain {
         SystemVersion.CURRENT.logVersion();
 
         final var services = servicesOptionSpec.values(options);
+        final var mode = modeOptionSpec.values(options).get(0);
 
         final var injector = Guice.createInjector(
                 GuiceStages.get(),
                 new JettyServerModule(),
-                new ElementsCoreModule(),
+                new ElementsCoreModule(mode),
                 new JettySdkElementModule(),
-                new ElementsWebServiceComponentModule(services)
+                new ElementsWebServiceComponentModule(mode, services)
         );
 
         final var elements = injector.getInstance(ElementsWebServices.class);
