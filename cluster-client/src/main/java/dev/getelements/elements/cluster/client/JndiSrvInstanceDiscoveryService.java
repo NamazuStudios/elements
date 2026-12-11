@@ -75,8 +75,12 @@ public class JndiSrvInstanceDiscoveryService implements InstanceDiscoveryService
 
     @Override
     public Collection<InstanceHostInfo> getKnownHosts() {
-        final SrvDiscoveryContext context = getContext();
-        return context.getRemoteConnections();
+        // A feed that has not been started knows no hosts — degrade to an empty view rather than
+        // throwing. Direct consumers query this for status (the health service's discovery check);
+        // throwing here made an external-mode node report 503 unhealthy whenever the registry had
+        // not been provisioned yet (nothing starts the feed until the first invocation dials).
+        final SrvDiscoveryContext context = this.context;
+        return context == null ? java.util.List.of() : context.getRemoteConnections();
     }
 
     private SrvDiscoveryContext getContext() {
