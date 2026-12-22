@@ -17,13 +17,15 @@ public record ElementEventConsumerRecord<ServiceT>(ElementEventKey<ServiceT> eve
     /**
      * Returns true if the method is a direct-dispatch method. Direct-dispatch methods will accept the {@link Event}
      * directly instead of relying on parameter matching. Direct-dispatch methods have a single parameter accepting
-     * an instance of {@link Event}. ALl other methods will be ignored.
+     * an instance of {@link Event} — either {@link Event} itself or any subtype (a consumer may declare the concrete
+     * typed event, e.g. an element's own typed event record, and still receive direct dispatch). All other methods
+     * will be dispatched by parameter matching against the event's {@link Event#getEventArguments() arguments}.
      *
      * @return true if direct-dispatch, false otherwise
      */
     public boolean isDirectDispatch() {
         final var parameters = method().getParameterTypes();
-        return parameters.length == 1 && parameters[0] == Event.class;
+        return parameters.length == 1 && Event.class.isAssignableFrom(parameters[0]);
     }
 
     /**
