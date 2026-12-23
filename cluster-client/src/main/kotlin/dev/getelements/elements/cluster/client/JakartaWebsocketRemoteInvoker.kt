@@ -135,6 +135,10 @@ class JakartaWebsocketRemoteInvoker : Endpoint(), InstanceRemoteInvoker {
 
     override fun onOpen(session: Session, config: EndpointConfig) {
         this.session.set(session)
+        // Match the server's per-frame cap: a result larger than this side's buffer would be
+        // rejected by the WebSocket container even though the worker accepted it. The shared
+        // wire constant keeps both ends identical.
+        session.maxBinaryMessageBufferSize = dev.getelements.elements.cluster.common.Constants.MAX_FRAME_BYTES
         session.addMessageHandler(object : MessageHandler.Whole<Envelope> {
             override fun onMessage(envelope: Envelope) = this@JakartaWebsocketRemoteInvoker.onMessage(envelope)
         })

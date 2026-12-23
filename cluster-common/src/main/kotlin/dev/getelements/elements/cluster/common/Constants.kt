@@ -26,6 +26,15 @@ object Constants {
     const val ENDPOINT_PATH = "/cluster/v1"
 
     /**
+     * The per-frame size cap (10 MiB), from the issue #10 plan. Both ends of a peer connection
+     * must agree on this: the server's endpoint raises its session's binary-message buffer, and
+     * the client's invoker does the same — a frame larger than the receiving session's buffer is
+     * rejected by the WebSocket container, so the values cannot drift without breaking large
+     * payloads in whichever direction lags.
+     */
+    const val MAX_FRAME_BYTES = 10 * 1024 * 1024
+
+    /**
      * Default HTTP client timeout (msec) used by the cluster fabric's peer connections.
      */
     const val HTTP_TIMEOUT_MSEC = "dev.getelements.elements.cluster.http.timeout.msec"

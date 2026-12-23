@@ -11,8 +11,9 @@ object Constants {
 
     /**
      * Per-frame size cap (bytes) applied to each session, matching the plan's 10 MiB limit.
+     * Delegates to the shared wire constant so both ends cannot drift.
      */
-    const val MAX_FRAME_BYTES = 10 * 1024 * 1024
+    const val MAX_FRAME_BYTES = dev.getelements.elements.cluster.common.Constants.MAX_FRAME_BYTES
 
     @JvmField
     val INVOCATION_DISPATCHER = "dev.getelements.elements.cluster.server.invocation.dispatcher"
