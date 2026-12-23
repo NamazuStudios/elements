@@ -22,6 +22,7 @@ import jakarta.ws.rs.client.Client;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Form;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -31,6 +32,8 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
 
 import static dev.getelements.elements.sdk.service.Constants.OIDC_LOGIN_ATTEMPT_TTL_SECONDS;
 import static java.lang.System.currentTimeMillis;
@@ -279,10 +282,19 @@ public class OidcLoginAttemptOperations {
             final var discoveryDocument = getOidcProviderConfigurationOperations().resolveDiscovery(config);
             final var scheme = getOidcProviderConfigurationOperations().resolveScheme(config, discoveryDocument);
 
-            final var idToken = exchangeCodeForIdToken(config, discoveryDocument, code);
+            final var tokenResponse = exchangeCodeForTokens(config, discoveryDocument, code);
 
             final var decodedJWT = getOidcAuthServiceOperations().decodeAndVerify(
-                    idToken, scheme, config.getClientId(), attempt.getNonce());
+                    tokenResponse.getIdToken(), scheme, config.getClientId(), attempt.getNonce());
+
+            // Issue #263: with the exchange's access token in hand and the discovery document advertising a
+            // userinfo endpoint, fetch it for the claims the id_token never carries (Twitch serves `picture`
+            // exclusively there). Failure-tolerant by design: empty on any absence or error, so the id_token's
+            // own validation remains the only thing that can fail this login.
+            final var idTokenSubject = OidcAuthServiceOperations.claimAsString(
+                    decodedJWT, OidcAuthServiceOperations.Claim.USER_ID.value);
+            final var userinfoClaims = fetchUserinfoProfileClaims(
+                    discoveryDocument, tokenResponse.getAccessToken(), idTokenSubject);
 
             if (attempt.getLinkedUserId() != null) {
 
@@ -305,7 +317,8 @@ public class OidcLoginAttemptOperations {
                         decodedJWT, OidcAuthServiceOperations.Claim.USER_ID.value));
                 claims.setEmail(OidcAuthServiceOperations.claimAsString(
                         decodedJWT, OidcAuthServiceOperations.Claim.EMAIL.value));
-                claims.setProfileClaims(OidcAuthServiceOperations.extractProfileClaims(decodedJWT));
+                claims.setProfileClaims(OidcAuthServiceOperations.mergeProfileClaims(
+                        OidcAuthServiceOperations.extractProfileClaims(decodedJWT), userinfoClaims));
                 claims.setApplicationNameOrId(applicationNameOrId);
                 claims.setApplicationExplicitlyRequested(attempt.getApplicationNameOrId() != null);
 
@@ -320,7 +333,10 @@ public class OidcLoginAttemptOperations {
             }
 
             final var sessionCreation = getOidcAuthServiceOperations().createOrUpdateUserWithVerifiedToken(
-                    decodedJWT, scheme, getAnonOidcAuthService()::apply, attempt.getApplicationNameOrId(), config);
+                    decodedJWT, scheme, userinfoClaims.isEmpty()
+                            ? getAnonOidcAuthService()::apply
+                            : (jwt, scheme1) -> getAnonOidcAuthService().apply(jwt, scheme1, userinfoClaims),
+                    attempt.getApplicationNameOrId(), config);
 
             final var completed = getOidcLoginAttemptDao().markComplete(state, serializeSession(sessionCreation));
 
@@ -350,9 +366,9 @@ public class OidcLoginAttemptOperations {
                 .orElseThrow(() -> new InvalidDataException("Unknown provider: " + provider));
     }
 
-    private String exchangeCodeForIdToken(final OidcProviderConfiguration config,
-                                           final OidcDiscoveryDocument discoveryDocument,
-                                           final String code) {
+    private OidcTokenResponse exchangeCodeForTokens(final OidcProviderConfiguration config,
+                                                     final OidcDiscoveryDocument discoveryDocument,
+                                                     final String code) {
 
         // client_id is always sent in the body, even under CLIENT_SECRET_BASIC — some providers (e.g. Twitch)
         // don't read it from the Authorization header and fail with "missing client id" if it's only sent
@@ -391,10 +407,92 @@ public class OidcLoginAttemptOperations {
                 throw new ForbiddenException("Token endpoint response did not contain an id_token");
             }
 
-            return tokenResponse.getIdToken();
+            return tokenResponse;
 
         } finally {
             response.close();
+        }
+
+    }
+
+    /**
+     * Fetches the provider's userinfo (OIDC Core §5.3) with the code exchange's access token, returning whichever
+     * standard profile-scope string claims it carries — the claims an id_token never includes, e.g. Twitch's
+     * {@code picture}, which the provider serves exclusively through userinfo (issue #263). Requires no new
+     * configuration: the discovery document's {@code userinfo_endpoint} advertises the endpoint, and the
+     * operator's existing claims request can already ask for userinfo claims.
+     *
+     * <p>Deliberately failure-tolerant: a missing endpoint or access token, a non-200 response, or any fetch or
+     * parse error returns an empty map and logs — the login itself was already validated by the id_token, and a
+     * userinfo problem must never fail it. Per the spec's {@code sub} check, a userinfo response whose
+     * {@code sub} does not exactly match the id_token's is discarded entirely: its values "MUST NOT be used"
+     * when the subjects disagree.</p>
+     *
+     * @param discoveryDocument the provider's discovery document (drives the endpoint)
+     * @param accessToken the access token from the code exchange, or {@code null} if the provider did not
+     *                    return one (the flow only requires an id_token)
+     * @param idTokenSubject the id_token's {@code sub} claim, for the spec's subject-match check
+     * @return the userinfo's profile-scope string claims, or an empty map on any absence or failure
+     */
+    private Map<String, String> fetchUserinfoProfileClaims(final OidcDiscoveryDocument discoveryDocument,
+                                                            final String accessToken,
+                                                            final String idTokenSubject) {
+
+        final var userinfoEndpoint = discoveryDocument.getUserinfoEndpoint();
+
+        if (userinfoEndpoint == null || userinfoEndpoint.isBlank() || accessToken == null || accessToken.isBlank()) {
+            return Map.of();
+        }
+
+        Response response = null;
+
+        try {
+
+            response = getClient()
+                    .target(userinfoEndpoint)
+                    .request(MediaType.APPLICATION_JSON)
+                    .header("Authorization", "Bearer " + accessToken)
+                    .get();
+
+            if (response.getStatus() != 200) {
+                logger.warn("OIDC userinfo for {} returned status {}; continuing with id_token claims only.",
+                        userinfoEndpoint, response.getStatus());
+                return Map.of();
+            }
+
+            @SuppressWarnings("unchecked")
+            final var userinfo = (Map<String, Object>) response.readEntity(Map.class);
+            if (userinfo == null || userinfo.isEmpty()) {
+                return Map.of();
+            }
+
+            // The spec's subject check (OIDC Core §5.3.2): a mismatched sub means the userinfo response
+            // describes a different subject than the verified id_token — discard everything from it.
+            final var userinfoSubject = userinfo.get("sub");
+            if (userinfoSubject != null && idTokenSubject != null
+                    && !userinfoSubject.toString().equals(idTokenSubject)) {
+                logger.warn("OIDC userinfo sub {} does not match the id_token's subject; discarding userinfo claims.");
+                return Map.of();
+            }
+
+            final var claims = new HashMap<String, String>();
+            for (final var claimName : OidcAuthServiceOperations.PROFILE_CLAIM_NAMES) {
+                final var value = userinfo.get(claimName);
+                if (value instanceof String s && !s.isBlank()) {
+                    claims.put(claimName, s);
+                }
+            }
+
+            return claims;
+
+        } catch (final Exception ex) {
+            logger.warn("Could not fetch or parse OIDC userinfo from {}; continuing with id_token claims only.",
+                    userinfoEndpoint, ex);
+            return Map.of();
+        } finally {
+            if (response != null) {
+                response.close();
+            }
         }
 
     }

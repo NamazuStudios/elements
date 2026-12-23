@@ -75,6 +75,22 @@ public class AnonOidcAuthService implements OidcAuthService {
     }
 
     public User apply(final DecodedJWT jwt, final OidcAuthScheme scheme) {
+        return apply(jwt, scheme, Map.of());
+    }
+
+    /**
+     * The authorization-code callback's variant: the same anonymous user resolution, with the userinfo-claims
+     * fetched during the code exchange merged into the profile snapshot (id_token claims win; userinfo fills the
+     * gaps — see {@link OidcAuthServiceOperations#mergeProfileClaims}). The browser-redirect flow is the only
+     * caller that has an access token to fetch userinfo with; the direct id_token path keeps the 2-arg form.
+     *
+     * @param jwt the validated id_token
+     * @param scheme the scheme the token was validated against
+     * @param extraProfileClaims the userinfo-claims from the code exchange, or empty when the provider exposes
+     *                          no userinfo endpoint or the fetch failed
+     * @return the resolved or created user
+     */
+    public User apply(final DecodedJWT jwt, final OidcAuthScheme scheme, final Map<String, String> extraProfileClaims) {
 
         final var uid = OidcAuthServiceOperations.claimAsString(jwt, OidcAuthServiceOperations.Claim.USER_ID.value);
         final var email = OidcAuthServiceOperations.claimAsString(jwt, OidcAuthServiceOperations.Claim.EMAIL.value);
@@ -82,7 +98,8 @@ public class AnonOidcAuthService implements OidcAuthService {
         final var givenName = OidcAuthServiceOperations.claimAsString(jwt, OidcAuthServiceOperations.Claim.GIVEN_NAME.value);
         final var familyName = OidcAuthServiceOperations.claimAsString(jwt, OidcAuthServiceOperations.Claim.FAMILY_NAME.value);
         final var hasEmail = isPresent(email);
-        final var profileClaims = OidcAuthServiceOperations.extractProfileClaims(jwt);
+        final var profileClaims = OidcAuthServiceOperations.mergeProfileClaims(
+                OidcAuthServiceOperations.extractProfileClaims(jwt), extraProfileClaims);
 
         // Search the existing UIDs to see if the user already exists
         final var oidcUid = userUidDao.findUserUid(uid, scheme.getName());

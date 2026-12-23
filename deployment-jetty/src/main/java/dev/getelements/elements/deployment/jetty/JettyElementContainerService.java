@@ -8,6 +8,7 @@ import dev.getelements.elements.sdk.deployment.ElementRuntimeService;
 import dev.getelements.elements.sdk.deployment.ElementRuntimeService.RuntimeRecord;
 import dev.getelements.elements.sdk.Element;
 import dev.getelements.elements.sdk.ElementRegistry;
+import dev.getelements.elements.sdk.MutableElementRegistry;
 import dev.getelements.elements.sdk.Event;
 import dev.getelements.elements.sdk.annotation.ElementDefaultAttribute;
 import dev.getelements.elements.sdk.util.Monitor;
@@ -459,6 +460,26 @@ public class JettyElementContainerService implements ElementContainerService {
 
             activeContainers.put(deploymentId, active);
 
+            // Register every deployment-loaded element on the root registry so the root's
+            // event fan-out reaches them. The registry's register() subscribes the root bus
+            // to each registered element's publish() — without this, a deployment element's
+            // events stay on its own element-local bus and OTHER elements' consumers
+            // (@ElementEventConsumer across elements, e.g. the Stripe webhook handler in
+            // namazu-cloud-element) never fire. Unregistered elements are still fully
+            // functional for REST/WebSocket serving; only cross-element events are affected.
+            // Registration failures are logged per element and never fail the mount.
+            for (final var element : elements) {
+                try {
+                    getMutableRootRegistry().register(element);
+                } catch (Exception ex) {
+                    logger.error("Failed to register element {} on the root registry; "
+                            + "cross-element event consumers will not receive its events",
+                            elementName(element),
+                            ex
+                    );
+                }
+            }
+
         } catch (Exception ex) {
             warnings.add("Container mount failed: " + ex.getMessage());
             errors.add(ex);
@@ -486,6 +507,21 @@ public class JettyElementContainerService implements ElementContainerService {
         final var active = activeContainers.remove(deploymentId);
 
         if (active != null) {
+
+            // Unregister the container's elements from the root registry — the counterpart of
+            // the doMount registration (hot reloads load fresh SharedElement instances, so the
+            // old generation must be removed from the root's fan-out or events would route
+            // into closed elements).
+            for (final var element : active.elements()) {
+                try {
+                    getMutableRootRegistry().unregister(element);
+                } catch (Exception ex) {
+                    logger.error("Failed to unregister element {} from the root registry",
+                            elementName(element),
+                            ex
+                    );
+                }
+            }
 
             // Unload handlers from all loaders
             for (final Loader loader : getLoaders()) {
@@ -530,6 +566,19 @@ public class JettyElementContainerService implements ElementContainerService {
     @Inject
     public void setPollIntervalSeconds(@Named(POLL_INTERVAL_SECONDS) final int pollIntervalSeconds) {
         this.pollIntervalSeconds = pollIntervalSeconds;
+    }
+
+
+    private MutableElementRegistry getMutableRootRegistry() {
+        return (MutableElementRegistry) getRootElementRegistry();
+    }
+
+    private String elementName(final Element element) {
+        try {
+            return element.getElementRecord().definition().name();
+        } catch (Exception ex) {
+            return "<unknown>";
+        }
     }
 
     public ElementRegistry getRootElementRegistry() {
