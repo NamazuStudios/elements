@@ -1,12 +1,12 @@
 package dev.getelements.elements.dao.mongo.test;
 
-import dev.getelements.elements.rt.exception.DuplicateProfileException;
 import dev.getelements.elements.sdk.ElementRegistry;
 import dev.getelements.elements.sdk.dao.ApplicationConfigurationDao;
 import dev.getelements.elements.sdk.dao.MultiMatchDao;
 import dev.getelements.elements.sdk.dao.UniqueCodeDao;
 import dev.getelements.elements.sdk.model.application.Application;
 import dev.getelements.elements.sdk.model.application.MatchmakingApplicationConfiguration;
+import dev.getelements.elements.sdk.model.exception.DuplicateProfileException;
 import dev.getelements.elements.sdk.model.exception.InvalidDataException;
 import dev.getelements.elements.sdk.model.exception.InvalidMultiMatchPhaseException;
 import dev.getelements.elements.sdk.model.exception.MultiMatchNotFoundException;

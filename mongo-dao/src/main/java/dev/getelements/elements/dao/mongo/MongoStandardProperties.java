@@ -1,7 +1,7 @@
 package dev.getelements.elements.dao.mongo;
 
 import dev.getelements.elements.dao.mongo.model.schema.MongoMetadataSpec;
-import dev.getelements.elements.rt.exception.InternalException;
+import dev.getelements.elements.sdk.model.exception.InternalException;
 
 import java.beans.IntrospectionException;
 import java.beans.Introspector;

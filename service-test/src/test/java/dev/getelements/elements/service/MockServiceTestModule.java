@@ -8,9 +8,7 @@ import dev.getelements.elements.guice.ConfigurationModule;
 import dev.getelements.elements.sdk.dao.*;
 import dev.getelements.elements.sdk.model.profile.Profile;
 import dev.getelements.elements.sdk.model.user.User;
-import dev.getelements.elements.rt.remote.ControlClient;
-import dev.getelements.elements.rt.remote.InstanceDiscoveryService;
-import dev.getelements.elements.rt.remote.RemoteInvokerRegistry;
+import dev.getelements.elements.sdk.cluster.remote.service.local.InstanceDiscoveryService;
 import dev.getelements.elements.sdk.Attributes;
 import dev.getelements.elements.sdk.model.security.PasswordGenerator;
 import dev.getelements.elements.sdk.dao.JwtSigningKeyDao;
@@ -63,10 +61,8 @@ public class MockServiceTestModule extends AbstractModule {
 
         bind(Validator.class).toInstance(mock(Validator.class));
         bind(Attributes.class).toInstance(mock(Attributes.class));
-        bind(ControlClient.class).toInstance(mock(ControlClient.class));
         bind(LargeObjectBucket.class).toInstance(mock(LargeObjectBucket.class));
         bind(InstanceDiscoveryService.class).toInstance(mock(InstanceDiscoveryService.class));
-        bind(RemoteInvokerRegistry.class).toInstance(mock(RemoteInvokerRegistry.class));
         bind(PasswordGenerator.class).toInstance(mock(PasswordGenerator.class));
         bind(VaultCryptoUtilities.class).toInstance(mock(VaultCryptoUtilities.class));
         bind(WalletCryptoUtilities.class).toInstance(mock(WalletCryptoUtilities.class));

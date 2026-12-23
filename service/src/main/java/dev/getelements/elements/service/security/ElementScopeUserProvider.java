@@ -1,6 +1,6 @@
 package dev.getelements.elements.service.security;
 
-import dev.getelements.elements.rt.exception.InternalException;
+import dev.getelements.elements.sdk.model.exception.InternalException;
 import dev.getelements.elements.sdk.Element;
 import dev.getelements.elements.sdk.model.user.User;
 import jakarta.inject.Inject;

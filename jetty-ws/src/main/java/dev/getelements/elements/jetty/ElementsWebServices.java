@@ -1,14 +1,20 @@
 package dev.getelements.elements.jetty;
 
+import com.google.inject.name.Named;
 import dev.getelements.elements.sdk.deployment.ElementContainerService;
 import dev.getelements.elements.sdk.deployment.ElementRuntimeService;
-import dev.getelements.elements.rt.remote.Instance;
-import dev.getelements.elements.sdk.model.exception.InternalException;
+import dev.getelements.elements.sdk.cluster.id.InstanceId;
 import jakarta.inject.Inject;
+import org.eclipse.jetty.server.Handler;
 import org.eclipse.jetty.server.Server;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.concurrent.ExecutorService;
+
+/**
+ * Created by patricktwohig on 6/16/15.
+ */
 public class ElementsWebServices implements Runnable {
 
     public static final String MAIN_HANDLER = "dev.getelements.elements.jetty.handler.main";
@@ -17,7 +23,7 @@ public class ElementsWebServices implements Runnable {
 
     private Server server;
 
-    private Instance instance;
+    private InstanceId instanceId;
 
     private ElementRuntimeService elementRuntimeService;
 
@@ -25,51 +31,42 @@ public class ElementsWebServices implements Runnable {
 
     public void start() {
 
-        getInstance().start();
+        getElementRuntimeService().start();
 
         try {
             getServer().start();
         } catch (Exception ex) {
-            throw new InternalException("Could not deployAvailableApplications Jetty server.", ex);
+            logger.error("Caught exception starting server.", ex);
+            throw new RuntimeException(ex);
         }
 
-        getElementRuntimeService().start();
-        getElementContainerService().start();
-
-    }
-
-    public void run() {
-        try {
-            getServer().join();
-        } catch (InterruptedException ex) {
-            throw new InternalException("Interrupted running Jetty server.", ex);
-        }
     }
 
     public void stop() {
 
-        try {
-            getElementContainerService().stop();
-        } catch (Exception ex) {
-            logger.error("Caught exception stopping ElementRuntimeService.", ex);
-        }
-
-        try {
-            getElementRuntimeService().stop();
-        } catch (Exception ex) {
-            logger.error("Caught exception stopping ElementRuntimeService.", ex);
-        }
+        logger.info("Stopping Elements...");
 
         try {
             getServer().stop();
         } catch (Exception ex) {
-            logger.error("Caught exception shutting down server.", ex);
+            logger.error("Caught exception stopping Elements instance.", ex);
+        } finally {
+            getElementRuntimeService().stop();
         }
 
+        logger.info("Elements stopped.");
+
+    }
+
+    @Override
+    public void run() {
+        start();
+
         try {
-            getInstance().close();
-        } catch (Exception ex) {
-            logger.error("Caught exception stopping Elements instance.", ex);
+            getServer().join();
+        } catch (InterruptedException ex) {
+            logger.info("Interrupted.  Stopping instance.", ex);
+            stop();
         }
 
     }
@@ -79,17 +76,17 @@ public class ElementsWebServices implements Runnable {
     }
 
     @Inject
-    public void setServer(Server server) {
+    public void setServer(final Server server) {
         this.server = server;
     }
 
-    public Instance getInstance() {
-        return instance;
+    public InstanceId getInstanceId() {
+        return instanceId;
     }
 
     @Inject
-    public void setInstance(Instance instance) {
-        this.instance = instance;
+    public void setInstanceId(final InstanceId instanceId) {
+        this.instanceId = instanceId;
     }
 
     public ElementRuntimeService getElementRuntimeService() {
@@ -97,7 +94,7 @@ public class ElementsWebServices implements Runnable {
     }
 
     @Inject
-    public void setElementRuntimeService(ElementRuntimeService elementRuntimeService) {
+    public void setElementRuntimeService(final ElementRuntimeService elementRuntimeService) {
         this.elementRuntimeService = elementRuntimeService;
     }
 
@@ -106,7 +103,7 @@ public class ElementsWebServices implements Runnable {
     }
 
     @Inject
-    public void setElementContainerService(ElementContainerService elementContainerService) {
+    public void setElementContainerService(final ElementContainerService elementContainerService) {
         this.elementContainerService = elementContainerService;
     }
 

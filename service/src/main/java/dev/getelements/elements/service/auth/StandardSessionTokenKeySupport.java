@@ -5,7 +5,7 @@ import dev.getelements.elements.sdk.model.auth.JwtSigningKey;
 import dev.getelements.elements.sdk.model.exception.InternalException;
 import dev.getelements.elements.sdk.model.exception.UnauthorizedException;
 import dev.getelements.elements.sdk.service.Constants;
-import dev.getelements.elements.rt.util.Hex;
+import dev.getelements.elements.sdk.util.Hex;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Named;

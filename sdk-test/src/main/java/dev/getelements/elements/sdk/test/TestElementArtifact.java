@@ -46,6 +46,11 @@ public enum TestElementArtifact {
             "dev.getelements.elements:sdk-test-element-mongo:%s",
             "dev.getelements.elements:sdk-test-element-mongo:elm:%s",
             "dev.getelements.elements.sdk.test.element.mongo"
+    ),
+    REMOTE(
+            "dev.getelements.elements:sdk-test-element-remote:%s",
+            "dev.getelements.elements:sdk-test-element-remote:elm:%s",
+            "dev.getelements.elements.sdk.test.element.remote"
     );
 
     private final String coordinates;

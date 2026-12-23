@@ -1,6 +1,6 @@
 package dev.getelements.elements.service.user;
 
-import dev.getelements.elements.rt.exception.BadRequestException;
+import dev.getelements.elements.sdk.model.exception.InvalidDataException;
 import dev.getelements.elements.sdk.ElementRegistry;
 import dev.getelements.elements.sdk.dao.ApplicationDao;
 import dev.getelements.elements.sdk.dao.ProfileDao;
@@ -124,7 +124,7 @@ public abstract class AbstractUserService implements UserService {
      * Auto-creates the user's primary profile for the application named by
      * {@link UserCreateRequest#getAutoCreateProfileApplicationNameOrId()}, if requested. This is an explicit, opt-in
      * action: if that field is null, this is a no-op, preserving pre-existing behavior. If the named application
-     * also appears in {@link UserCreateRequest#getProfiles()}, this throws a {@link BadRequestException}, since the
+     * also appears in {@link UserCreateRequest#getProfiles()}, this throws a {@link InvalidDataException}, since the
      * two mechanisms conflict for the same application. Otherwise, a profile is only actually created if the
      * application is configured for it (i.e. {@link dev.getelements.elements.sdk.model.application.Application#getAutoCreateProfile()}
      * is {@code true} and {@link dev.getelements.elements.sdk.model.application.Application#getMaxProfiles()} is at
@@ -154,7 +154,7 @@ public abstract class AbstractUserService implements UserService {
                             || application.getId().equals(requested.getApplicationId()));
 
             if (conflicts) {
-                throw new BadRequestException(
+                throw new InvalidDataException(
                         "Cannot both explicitly request a profile and request auto-create for application " +
                         applicationNameOrId);
             }
