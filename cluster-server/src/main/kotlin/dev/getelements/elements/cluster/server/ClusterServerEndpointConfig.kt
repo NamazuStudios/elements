@@ -24,10 +24,19 @@ class ClusterServerEndpointConfig @JvmOverloads constructor(
     dispatcher: RemoteInvocationDispatcher,
     payloadWriter: PayloadWriter,
     payloadReader: PayloadReader,
-    instanceMetadataService: StandardClusterInstanceMetadataService? = null
+    instanceMetadataService: StandardClusterInstanceMetadataService? = null,
+    /**
+     * The endpoint's path <em>relative to the serving context</em>. Jakarta WS resolves
+     * [ServerEndpointConfig] paths against the enclosing {@code ServletContextHandler}, so a
+     * handler serving at context {@code /cluster} registers this as {@code /v1} to answer at the
+     * wire-visible [Constants.ENDPOINT_PATH] ({@code /cluster/v1}); a handler at context {@code /}
+     * (the transport tests) uses the default absolute path. Registering the default path under a
+     * non-root context double-prefixes it — the external peers' dials would then 404.
+     */
+    endpointPath: String = Constants.ENDPOINT_PATH
 ) : ServerEndpointConfig by ServerEndpointConfig.Builder.create(
     JakartaWebsocketInvocationEndpoint::class.java,
-    Constants.ENDPOINT_PATH
+    endpointPath
 )
     .encoders(listOf<Class<out Encoder>>(BinaryPayloadWriterEncoder::class.java))
     .decoders(listOf<Class<out Decoder>>(BinaryPayloadReaderDecoder::class.java))

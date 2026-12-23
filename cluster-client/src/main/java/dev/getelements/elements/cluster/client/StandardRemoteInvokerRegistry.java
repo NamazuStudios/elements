@@ -133,6 +133,15 @@ public class StandardRemoteInvokerRegistry implements RemoteInvokerRegistry, Aut
             this.metadataSubscription = connected.onMetadataUpdate(this::onMetadata);
             this.closeSubscription = connected.onClose(remoteInvoker -> onPeerClosed(this));
             this.state.set(PeerState.READY);
+            // The attach race: the server's session-open push can arrive before this side's
+            // message handler is installed, and this side's metadata request can arrive before
+            // the server's session-open handlers are active — either half can be silently
+            // dropped. If the seeded metadata carries no instance identity, explicitly request a
+            // fresh answer over the now-fully-open session.
+            if (this.metadata == InstanceMetadata.DEFAULT
+                    || InstanceId.NULL_INSTANCE_ID.equals(this.metadata.instanceId())) {
+                connected.requestInstanceMetadata();
+            }
             logger.debug("Peer READY: {}", hostInfo.address());
         }
 

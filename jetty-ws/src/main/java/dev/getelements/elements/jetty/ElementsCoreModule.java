@@ -95,7 +95,7 @@ public class ElementsCoreModule extends AbstractModule {
         bind(ClusterMode.class).toInstance(clusterMode);
 
         if (clusterMode == ClusterMode.worker) {
-            install(new ClusterServerGuiceModule());
+            install(new ClusterServerGuiceModule(configurationProvider));
             install(new ClusterServeModule());
             bindClusterAuthentication();
         }

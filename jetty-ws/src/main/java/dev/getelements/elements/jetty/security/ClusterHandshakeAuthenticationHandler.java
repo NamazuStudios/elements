@@ -1,5 +1,6 @@
 package dev.getelements.elements.jetty.security;
 
+import dev.getelements.elements.sdk.model.exception.InvalidDataException;
 import dev.getelements.elements.sdk.model.exception.UnauthorizedException;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpStatus;
@@ -34,7 +35,12 @@ public class ClusterHandshakeAuthenticationHandler extends Handler.Wrapper {
 
         try {
             authenticator.authenticate(name -> request.getHeaders().get(name));
-        } catch (final UnauthorizedException ex) {
+        } catch (final UnauthorizedException | InvalidDataException ex) {
+            // Both credential-shaped failures — an UnauthorizedException (bad/expired session or
+            // token) and the InvalidDataException family the real session validation throws for a
+            // malformed secret (BadSessionSecretException) — mean "these credentials do not get
+            // you in" and must reject with 401, never 500. Anything else (a genuine
+            // infrastructure failure inside validation) still propagates.
             response.getHeaders().put(HttpHeader.WWW_AUTHENTICATE, "Bearer");
             Response.writeError(request, response, callback, HttpStatus.UNAUTHORIZED_401, ex.getMessage());
             return true;

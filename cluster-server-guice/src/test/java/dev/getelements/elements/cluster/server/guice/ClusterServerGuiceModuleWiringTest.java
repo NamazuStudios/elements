@@ -81,7 +81,7 @@ public class ClusterServerGuiceModuleWiringTest {
                         bind(PayloadWriter.class).toInstance((payload, stream) -> {});
                     }
                 },
-                new ClusterServerGuiceModule());
+                new ClusterServerGuiceModule(() -> new java.util.Properties()));
 
         assertNotNull(injector.getInstance(RemoteInvocationDispatcher.class));
         assertNotNull(injector.getInstance(StandardClusterInstanceMetadataService.class));

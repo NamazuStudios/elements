@@ -34,4 +34,16 @@ public interface InstanceRemoteInvoker extends RemoteInvoker {
      */
     Subscription onMetadataUpdate(BiConsumer<Subscription, InstanceMetadata> onMetadata);
 
+    /**
+     * Asks the remote instance to re-send its current {@link InstanceMetadata}.
+     *
+     * <p>This closes the session-attach race: the server pushes metadata on session open and the
+     * client requests it right after — but the push can arrive before the client's message handler
+     * is installed, and the request can arrive before the server's session-open handlers are
+     * active, so either side can silently drop its half. A registry that attaches a peer with no
+     * usable metadata (see {@code StandardRemoteInvokerRegistry}) calls this to force a fresh
+     * answer, which is guaranteed to be delivered over the now-fully-open session.</p>
+     */
+    void requestInstanceMetadata();
+
 }

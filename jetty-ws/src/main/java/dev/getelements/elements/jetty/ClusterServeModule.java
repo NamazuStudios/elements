@@ -3,9 +3,14 @@ package dev.getelements.elements.jetty;
 import com.google.inject.AbstractModule;
 import com.google.inject.Provides;
 import com.google.inject.Singleton;
+import dev.getelements.elements.cluster.server.ClusterServerEndpointConfig;
 import dev.getelements.elements.cluster.server.Constants;
+import dev.getelements.elements.cluster.server.StandardClusterInstanceMetadataService;
 import dev.getelements.elements.jetty.security.ClusterHandshakeAuthenticator;
 import dev.getelements.elements.jetty.security.ClusterHandshakeAuthenticationHandler;
+import dev.getelements.elements.sdk.cluster.remote.RemoteInvocationDispatcher;
+import dev.getelements.elements.sdk.util.io.PayloadReader;
+import dev.getelements.elements.sdk.util.io.PayloadWriter;
 import dev.getelements.elements.servlet.HttpContextRoot;
 import dev.getelements.elements.deployment.jetty.loader.HttpPathRegistry;
 import jakarta.inject.Inject;
@@ -16,6 +21,7 @@ import org.eclipse.jetty.server.Handler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import static java.lang.String.format;
 import static org.eclipse.jetty.ee10.servlet.ServletContextHandler.NO_SESSIONS;
 
 /**
@@ -67,16 +73,17 @@ public class ClusterServeModule extends AbstractModule {
      */
     static class ClusterHandlerProvider implements com.google.inject.Provider<Handler> {
 
-        private ServerEndpointConfig clusterEndpointConfig;
+        private RemoteInvocationDispatcher dispatcher;
+
+        private PayloadWriter payloadWriter;
+
+        private PayloadReader payloadReader;
+
+        private StandardClusterInstanceMetadataService instanceMetadataService;
 
         private ClusterHandshakeAuthenticator authenticator;
 
         private HttpPathRegistry httpPathRegistry;
-
-        @Inject
-        public void setClusterEndpointConfig(final ServerEndpointConfig clusterEndpointConfig) {
-            this.clusterEndpointConfig = clusterEndpointConfig;
-        }
 
         @Inject
         public void setAuthenticator(final ClusterHandshakeAuthenticator authenticator) {
@@ -86,6 +93,26 @@ public class ClusterServeModule extends AbstractModule {
         @Inject
         public void setHttpPathRegistry(final HttpPathRegistry httpPathRegistry) {
             this.httpPathRegistry = httpPathRegistry;
+        }
+
+        @Inject
+        public void setDispatcher(final RemoteInvocationDispatcher dispatcher) {
+            this.dispatcher = dispatcher;
+        }
+
+        @Inject
+        public void setPayloadWriter(final PayloadWriter payloadWriter) {
+            this.payloadWriter = payloadWriter;
+        }
+
+        @Inject
+        public void setPayloadReader(final PayloadReader payloadReader) {
+            this.payloadReader = payloadReader;
+        }
+
+        @Inject
+        public void setInstanceMetadataService(final StandardClusterInstanceMetadataService instanceMetadataService) {
+            this.instanceMetadataService = instanceMetadataService;
         }
 
         @Override
@@ -100,10 +127,29 @@ public class ClusterServeModule extends AbstractModule {
             final var handler = new ServletContextHandler(NO_SESSIONS);
             handler.setContextPath(contextPath);
 
+            // The endpoint config declares its path RELATIVE to the serving context: Jakarta WS
+            // resolves ServerEndpointConfig paths against the enclosing ServletContextHandler, so
+            // under this /cluster context the endpoint must be registered at /v1 to answer at the
+            // wire-visible Constants.ENDPOINT_PATH (/cluster/v1). Registering the absolute path
+            // here would double-prefix it (/cluster/cluster/v1) and every external peer's dial
+            // would 404.
+            if (!Constants.ENDPOINT_PATH.startsWith(contextPath)) {
+                throw new IllegalStateException(format(
+                        "Cluster endpoint path %s must live under the cluster context path %s.",
+                        Constants.ENDPOINT_PATH, contextPath));
+            }
+
+            final var endpointSubPath = Constants.ENDPOINT_PATH.substring(contextPath.length());
+
             org.eclipse.jetty.ee10.websocket.jakarta.server.config.JakartaWebSocketServletContainerInitializer
                     .configure(handler, (servletContext, wsContainer) -> {
                 try {
-                    ((ServerContainer) wsContainer).addEndpoint(getClusterEndpointConfig());
+                    ((ServerContainer) wsContainer).addEndpoint(new ClusterServerEndpointConfig(
+                            getDispatcher(),
+                            getPayloadWriter(),
+                            getPayloadReader(),
+                            getInstanceMetadataService(),
+                            endpointSubPath));
                 } catch (Exception ex) {
                     throw new RuntimeException("Failed to register cluster endpoint.", ex);
                 }
@@ -115,15 +161,27 @@ public class ClusterServeModule extends AbstractModule {
             final var authenticationGate = new ClusterHandshakeAuthenticationHandler(getAuthenticator());
             authenticationGate.setHandler(handler);
 
-            logger.info("Cluster endpoint registered at {}{} behind the handshake authentication gate",
-                    contextPath, Constants.ENDPOINT_PATH);
+            logger.info("Cluster endpoint registered at {} behind the handshake authentication gate",
+                    Constants.ENDPOINT_PATH);
 
             return authenticationGate;
 
         }
 
-        public ServerEndpointConfig getClusterEndpointConfig() {
-            return clusterEndpointConfig;
+        public RemoteInvocationDispatcher getDispatcher() {
+            return dispatcher;
+        }
+
+        public PayloadWriter getPayloadWriter() {
+            return payloadWriter;
+        }
+
+        public PayloadReader getPayloadReader() {
+            return payloadReader;
+        }
+
+        public StandardClusterInstanceMetadataService getInstanceMetadataService() {
+            return instanceMetadataService;
         }
 
         public ClusterHandshakeAuthenticator getAuthenticator() {

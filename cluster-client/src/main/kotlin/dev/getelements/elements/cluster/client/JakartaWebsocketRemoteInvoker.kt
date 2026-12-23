@@ -260,6 +260,15 @@ class JakartaWebsocketRemoteInvoker : Endpoint(), InstanceRemoteInvoker {
     override fun onMetadataUpdate(onMetadata: BiConsumer<Subscription?, InstanceMetadata?>?): Subscription? =
         instanceMetadataPublisher.subscribe(onMetadata)
 
+    override fun requestInstanceMetadata() {
+        val session = this.session.get() ?: return
+        try {
+            session.getBasicRemote().sendObject(MetadataRequestEnvelope())
+        } catch (ex: Exception) {
+            logger.warn("Failed to send metadata request on {}", session.id, ex)
+        }
+    }
+
     override fun onClose(remoteInvokerConsumer: Consumer<RemoteInvoker>): Subscription =
         closePublisher.subscribe(remoteInvokerConsumer)
 
