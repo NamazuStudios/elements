@@ -96,7 +96,7 @@ When developing an Element, SDK packages must be included with **`provided`** sc
 
 - **sdk**: the base SDK library. Minimal dependencies. Contains the core interfaces, annotations, and records of the Elements SDK. By design, this depends only on the core Java SDK.
 - **sdk-bom**: Maven Bill of Materials defining consistent dependency versions for all SDK modules.
-- **sdk-cluster**: cluster-aware asset loading interfaces for distributed deployments.
+- **sdk-cluster**: the cluster fabric's public SDK — identifiers (`InstanceId`, `DeploymentId`), the `Path` addressing scheme, the remote-invocation machinery (`RemoteInvoker`, `RemoteInvokerRegistry`, `RemoteElementRegistry`, routing strategies), and the asset-loading interfaces for distributed deployments.
 - **sdk-dao**: a set of DAO (Data Access Object) interfaces.
 - **sdk-deployment**: interfaces for element runtime and container services, including `ElementRuntimeService` and `ElementContainerService`.
 - **sdk-element-standard**: a Maven archetype for scaffolding new Element projects with standard structure and example code.
@@ -118,6 +118,7 @@ When developing an Element, SDK packages must be included with **`provided`** sc
 - **sdk-test-element-b**: the "Beta" variant of the test Element.
 - **sdk-test-element-rs**: an Element which exposes Jakarta RS web services.
 - **sdk-test-element-ws**: an Element which exposes Jakarta WebSockets.
+- **sdk-test-element-remote**: a minimal Element exporting a `@RemotelyInvokable`-annotated echo service, used by the cluster-fabric integration tests.
 - **sdk-util**: utility module with string algorithms such as Levenshtein distance and Metaphone for common SDK tasks.
 
 ### Internal libraries
@@ -155,15 +156,30 @@ The following are internal libraries that make up the implementation of Elements
 - **setup**: a standalone jar for first-time database setup and initial user creation. Will eventually support disaster recovery and other low-level administrative functions that can't or shouldn't be handled by the web UI.
 - **web-ui-react-jetty**: the source for the Elements CMS user interface, built with React.
 
-#### Deprecated packages
+### Cluster fabric (issue #10)
 
-The following are deprecated and slated for removal:
+The cluster fabric is the WebSocket-based RPC system that lets Elements instances form a cluster: instances dial each other over Jakarta WebSocket, multiplexing invocations over persistent connections, with DNS SRV (or static-list) discovery and authenticated handshakes. It replaces the retired JeroMQ `rt-*` system entirely.
 
-- **app-node**
+- **cluster-common**: the wire contract — the `Envelope` sealed interface and payload records, the binary codec pair (magic-header framing), and the shared wire constants. Kotlin, shared by client and server.
+- **cluster-common-kryo**: the Kryo 5 serialization backend implementing the SDK's `PayloadReader`/`PayloadWriter` SPI (the old `rt-kryo`, rehomed).
+- **cluster-client**: everything a cluster *participant* needs to dial peers — the Jakarta WS `RemoteInvoker`, the proxy-builder machinery (`StandardProxyBuilder`, `StandardRemoteInvocationHandlerBuilder`), `StandardRemoteInvokerRegistry` (dial-on-demand peer connections with health-pruning), `StandardRemoteElementRegistry` (proxies for services hosted on other instances), DNS SRV and static discovery.
+- **cluster-client-guice**: Guice bindings for the client block; installed on every node in both modes.
+- **cluster-server**: the invocation endpoint and the element-based dispatcher (`StandardRemoteInvocationDispatcher` resolves invocations through the element's own classloader), plus the instance metadata service (capacity states, hosted-deployment advertisement).
+- **cluster-server-guice**: Guice bindings for the server block; installed in worker mode only.
+- **sdk-cluster-transact**, **sdk-cluster-transact-unixfs**, **sdk-cluster-transact-unixfs-guice**: the transactional persistence subsystem (the old `rt-server-transact*`, rehomed under the cluster namespace).
 
-### RT system
+Launch modes (see `jetty-ws`'s `--mode` flag): `external` (the default — dials peers, does not serve the cluster endpoint) and `worker` (additionally serves `/cluster/v1` behind the handshake-authentication gate and hosts deployments).
 
-The RT sub-project ("Real Time") is a background worker application for long-running workloads dispatched over the network. It makes up the backend communication system of Elements and is based on JeroMQ. We have plans to decomission these parts of the codebase and replace with a more robust system. These components have been slowly dismantled over the 3.x releases and will be replaced with an improved system.
+#### Cluster configuration keys (migration from the retired `rt.*` system)
+
+The fabric's configuration lives under `dev.getelements.elements.cluster.*`. The full key reference — discovery (`cluster.discovery.*`, `cluster.srv.*`), handshake credentials (`cluster.auth.*`), capacity thresholds (`cluster.metadata.*`) — is documented in the [Elements manual](https://namazustudios.com/docs). The keys below were renamed during the JeroMQ rip-out; update any deployment configuration that still uses the left-hand spelling:
+
+| Retired key | Replacement |
+|---|---|
+| `dev.getelements.elements.rt.srv.authoritative` | `dev.getelements.elements.cluster.srv.authoritative` |
+| `dev.getelements.elements.rt.transact.unix.fs.root` | `dev.getelements.elements.cluster.transact.unix.fs.root` |
+| `dev.getelements.elements.rt.transact.journal.buffer.size` | `dev.getelements.elements.cluster.transact.journal.buffer.size` |
+| `dev.getelements.elements.rt.git.element.storage.directory` | `dev.getelements.elements.git.element.storage.directory` |
 
 ---
 
