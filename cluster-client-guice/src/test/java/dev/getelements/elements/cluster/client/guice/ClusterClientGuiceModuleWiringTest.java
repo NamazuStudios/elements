@@ -5,6 +5,7 @@ import com.google.inject.Provider;
 import dev.getelements.elements.cluster.client.JndiSrvInstanceDiscoveryService;
 import dev.getelements.elements.cluster.client.StaticInstanceDiscoveryService;
 import dev.getelements.elements.guice.ConfigurationModule;
+import dev.getelements.elements.sdk.cluster.remote.RemoteElementRegistry;
 import dev.getelements.elements.sdk.cluster.remote.RemoteInvokerRegistry;
 import dev.getelements.elements.sdk.cluster.remote.service.local.InstanceDiscoveryService;
 import dev.getelements.elements.sdk.util.io.PayloadReader;
@@ -49,6 +50,8 @@ public class ClusterClientGuiceModuleWiringTest {
                 "Default discovery type must remain jndi.");
 
         assertNotNull(injector.getInstance(RemoteInvokerRegistry.class));
+        assertNotNull(injector.getInstance(RemoteElementRegistry.class),
+                "The remote-element registry must be bound on top of the invoker registry.");
         assertNotNull(injector.getInstance(PayloadReader.class));
         assertNotNull(injector.getInstance(PayloadWriter.class));
 

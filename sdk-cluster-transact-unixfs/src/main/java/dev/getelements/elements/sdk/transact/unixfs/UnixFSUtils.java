@@ -38,7 +38,7 @@ public class UnixFSUtils {
 
     private static final Logger logger = LoggerFactory.getLogger(UnixFSUtils.class);
 
-    public static final String UNIXFS_STORAGE_ROOT_DIRECTORY = "dev.getelements.elements.rt.transact.unix.fs.root";
+    public static final String UNIXFS_STORAGE_ROOT_DIRECTORY = "dev.getelements.elements.cluster.transact.unix.fs.root";
 
     public static final String LOCK_FILE_NAME = "lock";
 

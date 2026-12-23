@@ -6,12 +6,14 @@ import com.google.inject.Singleton;
 import com.google.inject.name.Named;
 import dev.getelements.elements.cluster.client.JakartaWebsocketRemoteInvoker;
 import dev.getelements.elements.cluster.client.JndiSrvInstanceDiscoveryService;
+import dev.getelements.elements.cluster.client.StandardRemoteElementRegistry;
 import dev.getelements.elements.cluster.client.StandardRemoteInvokerRegistry;
 import dev.getelements.elements.cluster.client.StaticInstanceDiscoveryService;
 import dev.getelements.elements.cluster.common.Constants;
 import dev.getelements.elements.cluster.common.kryo.KryoInstance;
 import dev.getelements.elements.cluster.common.kryo.KryoPayloadReader;
 import dev.getelements.elements.cluster.common.kryo.KryoPayloadWriter;
+import dev.getelements.elements.sdk.cluster.remote.RemoteElementRegistry;
 import dev.getelements.elements.sdk.cluster.remote.RemoteInvokerRegistry;
 import dev.getelements.elements.sdk.cluster.remote.service.local.InstanceDiscoveryService;
 import dev.getelements.elements.sdk.model.Headers;
@@ -75,6 +77,7 @@ public class ClusterClientGuiceModule extends PrivateModule {
 
         expose(InstanceDiscoveryService.class);
         expose(RemoteInvokerRegistry.class);
+        expose(RemoteElementRegistry.class);
         expose(PayloadReader.class);
         expose(PayloadWriter.class);
 
@@ -149,6 +152,16 @@ public class ClusterClientGuiceModule extends PrivateModule {
 
         return registry;
 
+    }
+
+    /**
+     * Provides the remote-element registry on top of the invoker registry: the client-side surface
+     * an Element uses to obtain proxies for services hosted on other instances.
+     */
+    @Provides
+    @Singleton
+    RemoteElementRegistry provideRemoteElementRegistry(final RemoteInvokerRegistry remoteInvokerRegistry) {
+        return new StandardRemoteElementRegistry(remoteInvokerRegistry);
     }
 
     /**

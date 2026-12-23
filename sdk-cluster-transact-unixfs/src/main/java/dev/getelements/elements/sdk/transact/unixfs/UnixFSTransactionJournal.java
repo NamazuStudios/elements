@@ -36,7 +36,7 @@ public class UnixFSTransactionJournal implements TransactionJournal {
      * The size of each transaction entry.  This is a fixed size.  If a transaction attempts to write more bytes than
      * the size allows, then an exception will result.
      */
-    public static final String UNIXFS_TRANSACTION_BUFFER_SIZE = "dev.getelements.elements.rt.transact.journal.buffer.size";
+    public static final String UNIXFS_TRANSACTION_BUFFER_SIZE = "dev.getelements.elements.cluster.transact.journal.buffer.size";
 
     /**
      * Some magic bytes in the file to indicate what it is.

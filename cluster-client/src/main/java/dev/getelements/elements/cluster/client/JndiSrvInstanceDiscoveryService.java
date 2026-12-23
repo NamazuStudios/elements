@@ -46,7 +46,7 @@ public class JndiSrvInstanceDiscoveryService implements InstanceDiscoveryService
     private static final TimeUnit DNS_LOOKUP_POLLING_RATE_UNITS = SECONDS;
 
     @ElementDefaultAttribute("true")
-    public static final String SRV_AUTHORITATIVE = "dev.getelements.elements.rt.srv.authoritative";
+    public static final String SRV_AUTHORITATIVE = "dev.getelements.elements.cluster.srv.authoritative";
 
     private boolean authoritative;
 
